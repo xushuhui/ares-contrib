@@ -29,6 +29,9 @@ type options struct {
 	// ErrorHandler defines a function which is executed when rate limit is exceeded
 	// Optional. Default value returns 429 Too Many Requests
 	errorHandler func(http.ResponseWriter, *http.Request)
+
+	// ctx controls the cleanup goroutine lifecycle
+	ctx context.Context
 }
 
 // WithRate sets the rate limit (requests per second)
@@ -59,6 +62,15 @@ func WithErrorHandler(h func(http.ResponseWriter, *http.Request)) Option {
 	}
 }
 
+// WithContext sets a context to control the cleanup goroutine lifecycle.
+// When ctx is cancelled, the background cleanup goroutine exits.
+// If not set, cleanup runs for the lifetime of the process.
+func WithContext(ctx context.Context) Option {
+	return func(o *options) {
+		o.ctx = ctx
+	}
+}
+
 // limiterEntry holds a rate limiter with its last access time
 type limiterEntry struct {
 	limiter    *rate.Limiter
@@ -67,12 +79,12 @@ type limiterEntry struct {
 
 // rateLimiter holds the rate limiters for each key
 type rateLimiter struct {
-	limiters      map[string]*limiterEntry
-	mu            sync.RWMutex
-	rate          rate.Limit
-	burst         int
-	cleanupCancel context.CancelFunc
-	cleanupDone   chan struct{}
+	limiters    map[string]*limiterEntry
+	mu          sync.RWMutex
+	rate        rate.Limit
+	burst       int
+	hasContext  bool
+	cleanupDone chan struct{}
 }
 
 // newRateLimiter creates a new rate limiter
@@ -118,11 +130,8 @@ func (rl *rateLimiter) getLimiter(key string) *rate.Limiter {
 	return entry.limiter
 }
 
-// cleanup removes old limiters periodically
-func (rl *rateLimiter) cleanup(interval time.Duration, maxAge time.Duration) {
-	ctx, cancel := context.WithCancel(context.Background())
-	rl.cleanupCancel = cancel
-
+// cleanup removes old limiters periodically until ctx is cancelled.
+func (rl *rateLimiter) cleanup(ctx context.Context, interval time.Duration, maxAge time.Duration) {
 	ticker := time.NewTicker(interval)
 	go func() {
 		defer ticker.Stop()
@@ -147,11 +156,12 @@ func (rl *rateLimiter) cleanup(interval time.Duration, maxAge time.Duration) {
 	}()
 }
 
-// Stop stops the cleanup goroutine and cleans up resources
+// Stop waits for the cleanup goroutine to finish.
+// Only meaningful when WithContext was provided and the context has been cancelled.
+// Safe to call in all cases — does nothing when no context was configured.
 func (rl *rateLimiter) Stop() {
-	if rl.cleanupCancel != nil {
-		rl.cleanupCancel()
-		<-rl.cleanupDone // Wait for cleanup to finish
+	if rl.hasContext {
+		<-rl.cleanupDone
 	}
 }
 
@@ -202,7 +212,13 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 
 	// Start cleanup goroutine to remove old limiters
 	// Clean up limiters that haven't been used for 10 minutes every 5 minutes
-	limiter.cleanup(5*time.Minute, 10*time.Minute)
+	cleanupCtx := o.ctx
+	if cleanupCtx == nil {
+		cleanupCtx = context.Background()
+	} else {
+		limiter.hasContext = true
+	}
+	limiter.cleanup(cleanupCtx, 5*time.Minute, 10*time.Minute)
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

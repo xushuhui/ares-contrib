@@ -1,6 +1,7 @@
 package ratelimiter
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -192,6 +193,23 @@ func TestRateLimiterRecovery(t *testing.T) {
 
 	if rr2.Code != http.StatusOK {
 		t.Errorf("Expected status 200 after recovery, got %d", rr2.Code)
+	}
+}
+
+func TestRateLimiterContextCancel(t *testing.T) {
+	// Verify cleanup goroutine exits when context is cancelled
+	ctx, cancel := context.WithCancel(context.Background())
+
+	rl := newRateLimiter(100, 100)
+	rl.cleanup(ctx, time.Minute, time.Minute)
+
+	cancel()
+
+	select {
+	case <-rl.cleanupDone:
+		// goroutine exited cleanly
+	case <-time.After(2 * time.Second):
+		t.Fatal("cleanup goroutine did not exit within 2s after context cancellation")
 	}
 }
 
