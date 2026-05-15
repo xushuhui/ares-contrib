@@ -157,24 +157,31 @@ func TestBodyLimitDifferentLimits(t *testing.T) {
 	}
 }
 
-func TestBodyLimitPanic(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil {
-			t.Error("Expected panic for zero limit")
-		}
-	}()
+func TestBodyLimitInvalidConfig(t *testing.T) {
+	cases := []struct {
+		name  string
+		limit int64
+	}{
+		{"zero limit", 0},
+		{"negative limit", -1},
+	}
 
-	New(0)
-}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mw := New(tc.limit)
+			handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				t.Error("next handler should not be called for invalid config")
+			}))
 
-func TestBodyLimitNegativePanic(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil {
-			t.Error("Expected panic for negative limit")
-		}
-	}()
+			req := httptest.NewRequest("GET", "/", nil)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
 
-	New(-1)
+			if rr.Code != http.StatusInternalServerError {
+				t.Errorf("expected 500 for invalid limit %d, got %d", tc.limit, rr.Code)
+			}
+		})
+	}
 }
 
 func TestBodyLimitGETRequest(t *testing.T) {

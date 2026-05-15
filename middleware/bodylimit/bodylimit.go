@@ -1,8 +1,14 @@
 package bodylimit
 
 import (
+	"encoding/json"
 	"net/http"
 )
+
+type errResponse struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
 
 // Option is body limit option.
 type Option func(*options)
@@ -31,7 +37,13 @@ func New(limit int64, opts ...Option) func(http.Handler) http.Handler {
 	}
 
 	if o.limit <= 0 {
-		panic("body limit must be greater than 0")
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusInternalServerError)
+				json.NewEncoder(w).Encode(errResponse{Code: http.StatusInternalServerError, Message: "bodylimit middleware: limit must be greater than 0"})
+			})
+		}
 	}
 
 	return func(next http.Handler) http.Handler {
