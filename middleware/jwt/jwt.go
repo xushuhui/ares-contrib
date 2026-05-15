@@ -84,7 +84,11 @@ func New(signingKey []byte, opts ...Option) func(http.Handler) http.Handler {
 
 	// Validate signing key
 	if o.signingKey == nil {
-		panic("signing key is nil")
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				jsonResponse(w, http.StatusInternalServerError, "jwt middleware: signing key is nil")
+			})
+		}
 	}
 
 	keyFunc := func(token *jwt.Token) (interface{}, error) {

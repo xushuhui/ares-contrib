@@ -540,3 +540,19 @@ func TestGenerateTokenWithCustomSigningMethod(t *testing.T) {
 		t.Errorf("Expected signing method HS512, got %v", token.Method)
 	}
 }
+
+func TestNewNilSigningKey(t *testing.T) {
+	mw := New(nil)
+
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("next handler should not be called when key is nil")
+	}))
+
+	req := httptest.NewRequest("GET", "/", nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusInternalServerError {
+		t.Errorf("expected 500 for nil signing key, got %d", rr.Code)
+	}
+}
