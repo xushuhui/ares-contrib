@@ -2,6 +2,7 @@ package ratelimiter
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"strings"
@@ -10,6 +11,11 @@ import (
 
 	"golang.org/x/time/rate"
 )
+
+type errResponse struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
 
 // Option is rate limiter option.
 type Option func(*options)
@@ -237,7 +243,7 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusTooManyRequests)
-				w.Write([]byte(`{"error":"rate limit exceeded"}`))
+				json.NewEncoder(w).Encode(errResponse{Code: http.StatusTooManyRequests, Message: "rate limit exceeded"})
 				return
 			}
 
