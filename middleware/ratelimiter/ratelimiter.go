@@ -171,7 +171,17 @@ func (rl *rateLimiter) Stop() {
 	}
 }
 
-// extractIP safely extracts the real IP address from the request
+// extractIP extracts the client IP for rate limiting.
+//
+// NOTE — reverse proxy deployments: when running behind Nginx, Traefik, or
+// similar, RemoteAddr is the proxy's IP. All clients collapse to a single rate
+// limit bucket. Use WithKeyFunc to read a trusted forwarded header instead:
+//
+//	middleware.New(
+//	    middleware.WithKeyFunc(func(r *http.Request) string {
+//	        return r.Header.Get("X-Forwarded-For") // only if proxy is trusted
+//	    }),
+//	)
 func extractIP(r *http.Request) string {
 	// First try RemoteAddr as it's most reliable
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
