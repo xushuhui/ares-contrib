@@ -87,6 +87,10 @@ func New(signingKey []byte, opts ...Option) func(http.Handler) http.Handler {
 		panic("signing key is nil")
 	}
 
+	keyFunc := func(token *jwt.Token) (interface{}, error) {
+		return o.signingKey, nil
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Extract token from Authorization header
@@ -102,11 +106,6 @@ func New(signingKey []byte, opts ...Option) func(http.Handler) http.Handler {
 				tokenInfo *jwt.Token
 				err       error
 			)
-
-			// Create keyFunc
-			keyFunc := func(token *jwt.Token) (interface{}, error) {
-				return o.signingKey, nil
-			}
 
 			if o.claims != nil {
 				tokenInfo, err = jwt.ParseWithClaims(jwtToken, o.claims(), keyFunc)
