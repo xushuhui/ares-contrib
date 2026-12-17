@@ -2,18 +2,20 @@ package requestid
 
 import (
 	"context"
+	"crypto/rand"
+	"fmt"
 	"net/http"
-
-	"github.com/google/uuid"
 )
 
-// RequestIDOption is request ID option.
+const defaultContextKey = "requestID"
+
+// Option is request ID option.
 type Option func(*options)
 
 // options defines the configuration for RequestID middleware
 type options struct {
 	// Generator is a function to generate request ID
-	// Default: UUID v4
+	// Default: RFC 4122 UUID v4 using crypto/rand
 	generator func() string
 
 	// RequestIDHeader is the header name for request ID
@@ -46,14 +48,20 @@ func WithRequestIDContextKey(key string) Option {
 	}
 }
 
-// RequestID returns a RequestID middleware with optional configuration
+func newUUIDv4() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// New returns a RequestID middleware with optional configuration
 func New(opts ...Option) func(http.Handler) http.Handler {
 	o := &options{
-		generator: func() string {
-			return uuid.New().String()
-		},
+		generator:       newUUIDv4,
 		requestIDHeader: "X-Request-ID",
-		contextKey:      "requestID",
+		contextKey:      defaultContextKey,
 	}
 
 	for _, opt := range opts {
@@ -78,6 +86,17 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// Get retrieves the request ID from context using the default key.
+func Get(ctx context.Context) (string, bool) {
+	return GetWithKey(ctx, defaultContextKey)
+}
+
+// GetWithKey retrieves the request ID from context using a custom key.
+func GetWithKey(ctx context.Context, key string) (string, bool) {
+	id, ok := ctx.Value(contextKey(key)).(string)
+	return id, ok
 }
 
 // contextKey is the type used for context keys

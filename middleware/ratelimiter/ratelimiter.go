@@ -3,10 +3,11 @@ package ratelimiter
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -80,7 +81,7 @@ func WithContext(ctx context.Context) Option {
 // limiterEntry holds a rate limiter with its last access time
 type limiterEntry struct {
 	limiter    *rate.Limiter
-	lastAccess time.Time
+	lastAccess atomic.Int64 // UnixNano
 }
 
 // rateLimiter holds the rate limiters for each key
@@ -105,31 +106,28 @@ func newRateLimiter(r float64, burst int) *rateLimiter {
 
 // getLimiter returns the rate limiter for the given key
 func (rl *rateLimiter) getLimiter(key string) *rate.Limiter {
-	now := time.Now()
+	now := time.Now().UnixNano()
 
 	rl.mu.RLock()
 	entry, exists := rl.limiters[key]
-	rl.mu.RUnlock()
-
 	if exists {
-		// Update last access time
-		rl.mu.Lock()
-		entry.lastAccess = now
-		rl.mu.Unlock()
+		entry.lastAccess.Store(now)
+		rl.mu.RUnlock()
 		return entry.limiter
 	}
+	rl.mu.RUnlock()
 
 	rl.mu.Lock()
 	// Double-check after acquiring write lock
 	entry, exists = rl.limiters[key]
 	if !exists {
 		entry = &limiterEntry{
-			limiter:    rate.NewLimiter(rl.rate, rl.burst),
-			lastAccess: now,
+			limiter: rate.NewLimiter(rl.rate, rl.burst),
 		}
+		entry.lastAccess.Store(now)
 		rl.limiters[key] = entry
 	} else {
-		entry.lastAccess = now
+		entry.lastAccess.Store(now)
 	}
 	rl.mu.Unlock()
 
@@ -139,6 +137,7 @@ func (rl *rateLimiter) getLimiter(key string) *rate.Limiter {
 // cleanup removes old limiters periodically until ctx is cancelled.
 func (rl *rateLimiter) cleanup(ctx context.Context, interval time.Duration, maxAge time.Duration) {
 	ticker := time.NewTicker(interval)
+	maxAgeNanos := maxAge.Nanoseconds()
 	go func() {
 		defer ticker.Stop()
 		defer close(rl.cleanupDone)
@@ -149,10 +148,10 @@ func (rl *rateLimiter) cleanup(ctx context.Context, interval time.Duration, maxA
 				return
 			case <-ticker.C:
 				rl.mu.Lock()
-				now := time.Now()
+				now := time.Now().UnixNano()
 				// Remove limiters that haven't been accessed recently
 				for key, entry := range rl.limiters {
-					if now.Sub(entry.lastAccess) > maxAge {
+					if now-entry.lastAccess.Load() > maxAgeNanos {
 						delete(rl.limiters, key)
 					}
 				}
@@ -184,27 +183,25 @@ func (rl *rateLimiter) Stop() {
 //	)
 func extractIP(r *http.Request) string {
 	// First try RemoteAddr as it's most reliable
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil && net.ParseIP(ip) != nil {
-		return ip
+	if addrPort, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+		return addrPort.Addr().String()
 	}
 
 	// Only use proxy headers if RemoteAddr fails and they contain valid IPs
 	// Check X-Forwarded-For (can contain multiple IPs, use first valid one)
 	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		ips := strings.Split(forwarded, ",")
-		for _, ip := range ips {
+		for ip := range strings.SplitSeq(forwarded, ",") {
 			ip = strings.TrimSpace(ip)
-			if parsedIP := net.ParseIP(ip); parsedIP != nil && !parsedIP.IsLoopback() {
-				return ip
+			if addr, err := netip.ParseAddr(ip); err == nil && !addr.IsLoopback() {
+				return addr.String()
 			}
 		}
 	}
 
 	// Check X-Real-IP as fallback
-	if realIP := r.Header.Get("X-Real-IP"); realIP != "" {
-		if parsedIP := net.ParseIP(realIP); parsedIP != nil && !parsedIP.IsLoopback() {
-			return realIP
+	if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
+		if addr, err := netip.ParseAddr(realIP); err == nil && !addr.IsLoopback() {
+			return addr.String()
 		}
 	}
 
@@ -215,8 +212,8 @@ func extractIP(r *http.Request) string {
 // New returns a rate limiter middleware with optional configuration
 func New(opts ...Option) func(http.Handler) http.Handler {
 	o := &options{
-		rate:  10,  // 10 requests per second
-		burst: 20,  // Allow burst of 20 requests
+		rate:    10,        // 10 requests per second
+		burst:   20,        // Allow burst of 20 requests
 		keyFunc: extractIP, // Use secure IP extraction
 	}
 
@@ -253,7 +250,7 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusTooManyRequests)
-				json.NewEncoder(w).Encode(errResponse{Code: http.StatusTooManyRequests, Message: "rate limit exceeded"})
+				_ = json.NewEncoder(w).Encode(errResponse{Code: http.StatusTooManyRequests, Message: "rate limit exceeded"})
 				return
 			}
 

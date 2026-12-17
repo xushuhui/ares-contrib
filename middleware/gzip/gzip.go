@@ -59,33 +59,32 @@ func WithExcludedPaths(paths []string) Option {
 // gzipResponseWriter wraps http.ResponseWriter to compress response
 type gzipResponseWriter struct {
 	http.ResponseWriter
+	pool           *sync.Pool
 	writer         *gzip.Writer
 	wroteHeader    bool
 	headersSent    bool
 	minLength      int
 	buffer         []byte
-	shouldCompress *bool  // Use pointer to track uninitialized state
+	shouldCompress *bool // Use pointer to track uninitialized state
 }
 
-// gzipWriterPool is a pool of gzip writers
-var gzipWriterPool = sync.Pool{
-	New: func() interface{} {
-		w, _ := gzip.NewWriterLevel(io.Discard, gzip.DefaultCompression)
-		return w
-	},
+// Unwrap returns the underlying http.ResponseWriter for http.ResponseController.
+func (w *gzipResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 // newGzipResponseWriter creates a new gzip response writer
-func newGzipResponseWriter(w http.ResponseWriter, level, minLength int) *gzipResponseWriter {
-	gw := gzipWriterPool.Get().(*gzip.Writer)
+func newGzipResponseWriter(w http.ResponseWriter, pool *sync.Pool, minLength int) *gzipResponseWriter {
+	gw := pool.Get().(*gzip.Writer)
 	gw.Reset(w)
 
 	return &gzipResponseWriter{
 		ResponseWriter: w,
+		pool:           pool,
 		writer:         gw,
 		minLength:      minLength,
 		buffer:         make([]byte, 0, minLength),
-		shouldCompress: nil,  // Uninitialized - will decide later
+		shouldCompress: nil, // Uninitialized - will decide later
 	}
 }
 
@@ -201,7 +200,7 @@ func (w *gzipResponseWriter) Close() error {
 		}
 	}
 
-	gzipWriterPool.Put(w.writer)
+	w.pool.Put(w.writer)
 	return nil
 }
 
@@ -230,6 +229,14 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 		o.minLength = 1024
 	}
 
+	level := o.level
+	writerPool := &sync.Pool{
+		New: func() any {
+			w, _ := gzip.NewWriterLevel(io.Discard, level)
+			return w
+		},
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Check if client accepts gzip
@@ -255,8 +262,8 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 			}
 
 			// Create gzip response writer
-			gzw := newGzipResponseWriter(w, o.level, o.minLength)
-			defer gzw.Close()
+			gzw := newGzipResponseWriter(w, writerPool, o.minLength)
+			defer func() { _ = gzw.Close() }()
 
 			next.ServeHTTP(gzw, r)
 		})

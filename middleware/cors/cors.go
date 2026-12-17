@@ -2,6 +2,7 @@ package cors
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -80,12 +81,7 @@ func WithMaxAge(age int) Option {
 
 // isOriginAllowed checks if the given origin is in the allowed list
 func isOriginAllowed(origin string, allowedOrigins []string) bool {
-	for _, allowed := range allowedOrigins {
-		if allowed == "*" || allowed == origin {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(allowedOrigins, "*") || slices.Contains(allowedOrigins, origin)
 }
 
 // CORS returns a CORS middleware with optional configuration
@@ -104,6 +100,10 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 	allowedMethods := strings.Join(o.allowedMethods, ", ")
 	allowedHeaders := strings.Join(o.allowedHeaders, ", ")
 	exposedHeaders := strings.Join(o.exposedHeaders, ", ")
+	maxAge := ""
+	if o.maxAge > 0 {
+		maxAge = strconv.Itoa(o.maxAge)
+	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -149,8 +149,8 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 			}
 
-			if o.maxAge > 0 {
-				w.Header().Set("Access-Control-Max-Age", strconv.Itoa(o.maxAge))
+			if maxAge != "" {
+				w.Header().Set("Access-Control-Max-Age", maxAge)
 			}
 
 			// Handle preflight requests

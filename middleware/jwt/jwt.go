@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -65,7 +66,7 @@ func WithContextKey(key string) Option {
 func jsonResponse(w http.ResponseWriter, statusCode int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
-	json.NewEncoder(w).Encode(ae.Error{
+	_ = json.NewEncoder(w).Encode(ae.Error{
 		Code:    statusCode,
 		Message: message,
 	})
@@ -91,19 +92,18 @@ func New(signingKey []byte, opts ...Option) func(http.Handler) http.Handler {
 		}
 	}
 
-	keyFunc := func(token *jwt.Token) (interface{}, error) {
+	keyFunc := func(token *jwt.Token) (any, error) {
 		return o.signingKey, nil
 	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Extract token from Authorization header
-			auths := strings.SplitN(r.Header.Get(authorizationKey), " ", 2)
-			if len(auths) != 2 || !strings.EqualFold(auths[0], bearerWord) {
+			scheme, jwtToken, ok := strings.Cut(r.Header.Get(authorizationKey), " ")
+			if !ok || !strings.EqualFold(scheme, bearerWord) {
 				jsonResponse(w, http.StatusUnauthorized, ErrMissingJwtToken.Error())
 				return
 			}
-			jwtToken := auths[1]
 
 			// Parse token
 			var (
@@ -194,10 +194,8 @@ func GenerateToken(signingKey []byte, claims jwt.Claims, opts ...Option) (string
 
 // GenerateTokenWithDefaultClaims creates a signed JWT token with default MapClaims
 // This is a convenience function for simple use cases
-func GenerateTokenWithDefaultClaims(signingKey []byte, claims map[string]interface{}, opts ...Option) (string, error) {
+func GenerateTokenWithDefaultClaims(signingKey []byte, claims map[string]any, opts ...Option) (string, error) {
 	mapClaims := jwt.MapClaims{}
-	for k, v := range claims {
-		mapClaims[k] = v
-	}
+	maps.Copy(mapClaims, claims)
 	return GenerateToken(signingKey, mapClaims, opts...)
 }

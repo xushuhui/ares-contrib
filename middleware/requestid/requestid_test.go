@@ -143,7 +143,7 @@ func TestRequestIDMultipleRequests(t *testing.T) {
 	ids := make(map[string]bool)
 
 	// Make multiple requests
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		req := httptest.NewRequest("GET", "/test", nil)
 		rr := httptest.NewRecorder()
 		handler.ServeHTTP(rr, req)
@@ -161,5 +161,38 @@ func TestRequestIDMultipleRequests(t *testing.T) {
 
 	if len(ids) != 10 {
 		t.Errorf("Expected 10 unique IDs, got %d", len(ids))
+	}
+}
+
+func TestRequestIDGetHelpers(t *testing.T) {
+	middleware := New()
+
+	var gotDefault string
+	var okDefault bool
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotDefault, okDefault = Get(r.Context())
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest("GET", "/test", nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	if !okDefault || gotDefault == "" || gotDefault != rr.Header().Get("X-Request-ID") {
+		t.Fatalf("Get() returned (%q, %v), want %q", gotDefault, okDefault, rr.Header().Get("X-Request-ID"))
+	}
+
+	custom := New(WithRequestIDContextKey("traceID"))
+	var gotCustom string
+	var okCustom bool
+	customHandler := custom(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotCustom, okCustom = GetWithKey(r.Context(), "traceID")
+		w.WriteHeader(http.StatusOK)
+	}))
+	rr2 := httptest.NewRecorder()
+	customHandler.ServeHTTP(rr2, httptest.NewRequest("GET", "/test", nil))
+
+	if !okCustom || gotCustom == "" || gotCustom != rr2.Header().Get("X-Request-ID") {
+		t.Fatalf("GetWithKey() returned (%q, %v), want %q", gotCustom, okCustom, rr2.Header().Get("X-Request-ID"))
 	}
 }

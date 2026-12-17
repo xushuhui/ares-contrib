@@ -136,6 +136,14 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 		opt(o)
 	}
 
+	hstsValue := ""
+	if o.hstsMaxAge > 0 {
+		hstsValue = "max-age=" + strconv.Itoa(o.hstsMaxAge)
+		if !o.hstsExcludeSubdomains {
+			hstsValue += "; includeSubDomains"
+		}
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// X-XSS-Protection
@@ -154,11 +162,7 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 			}
 
 			// Strict-Transport-Security
-			if o.hstsMaxAge > 0 {
-				hstsValue := "max-age=" + strconv.Itoa(o.hstsMaxAge)
-				if !o.hstsExcludeSubdomains {
-					hstsValue += "; includeSubDomains"
-				}
+			if hstsValue != "" {
 				w.Header().Set("Strict-Transport-Security", hstsValue)
 			}
 
