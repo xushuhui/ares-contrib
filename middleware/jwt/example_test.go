@@ -12,7 +12,7 @@ func Example_generateToken() {
 	secret := []byte("your-secret-key")
 
 	// Example 1: Generate token with MapClaims (simple use case)
-	claims := map[string]interface{}{
+	claims := map[string]any{
 		"user_id": "123",
 		"email":   "user@example.com",
 		"exp":     time.Now().Add(time.Hour * 24).Unix(),
@@ -84,7 +84,7 @@ func Example_generateAndValidate() {
 	secret := []byte("your-secret-key")
 
 	// Step 1: Generate token (e.g., during login)
-	claims := map[string]interface{}{
+	claims := map[string]any{
 		"user_id": "123",
 		"exp":     time.Now().Add(time.Hour * 24).Unix(),
 	}

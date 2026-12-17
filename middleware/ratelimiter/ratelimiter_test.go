@@ -11,8 +11,8 @@ import (
 func TestRateLimiter(t *testing.T) {
 	// Create middleware with low limits for testing
 	middleware := New(
-		WithRate(2),   // 2 requests per second
-		WithBurst(2),  // Allow burst of 2
+		WithRate(2),  // 2 requests per second
+		WithBurst(2), // Allow burst of 2
 	)
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -20,7 +20,7 @@ func TestRateLimiter(t *testing.T) {
 	}))
 
 	// First 2 requests should succeed (burst)
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		req := httptest.NewRequest("GET", "/test", nil)
 		req.RemoteAddr = "192.168.1.1:1234"
 		rr := httptest.NewRecorder()
@@ -121,7 +121,7 @@ func TestRateLimiterWithCustomErrorHandler(t *testing.T) {
 		WithErrorHandler(func(w http.ResponseWriter, r *http.Request) {
 			customErrorCalled = true
 			w.WriteHeader(http.StatusServiceUnavailable)
-			w.Write([]byte("Custom rate limit error"))
+			_, _ = w.Write([]byte("Custom rate limit error"))
 		}),
 	)
 
@@ -165,7 +165,7 @@ func TestRateLimiterRecovery(t *testing.T) {
 	}))
 
 	// Use up the burst
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		req := httptest.NewRequest("GET", "/test", nil)
 		req.RemoteAddr = "192.168.1.1:1234"
 		rr := httptest.NewRecorder()

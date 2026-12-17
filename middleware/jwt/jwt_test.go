@@ -315,10 +315,9 @@ func TestGenerateToken(t *testing.T) {
 			}
 
 			// Verify the token can be parsed and validated
-			token, err := jwt.ParseWithClaims(tokenString, tt.claims, func(token *jwt.Token) (interface{}, error) {
+			token, err := jwt.ParseWithClaims(tokenString, tt.claims, func(token *jwt.Token) (any, error) {
 				return secret, nil
 			})
-
 			if err != nil {
 				t.Fatalf("Failed to parse generated token: %v", err)
 			}
@@ -347,12 +346,12 @@ func TestGenerateTokenWithDefaultClaims(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		claims      map[string]interface{}
+		claims      map[string]any
 		expectError bool
 	}{
 		{
 			name: "Generate token with simple claims",
-			claims: map[string]interface{}{
+			claims: map[string]any{
 				"user_id": "123",
 				"exp":     time.Now().Add(time.Hour).Unix(),
 			},
@@ -360,7 +359,7 @@ func TestGenerateTokenWithDefaultClaims(t *testing.T) {
 		},
 		{
 			name: "Generate token with multiple fields",
-			claims: map[string]interface{}{
+			claims: map[string]any{
 				"user_id":  "456",
 				"username": "testuser",
 				"role":     "admin",
@@ -392,10 +391,9 @@ func TestGenerateTokenWithDefaultClaims(t *testing.T) {
 
 			// Verify the token can be parsed
 			mapClaims := jwt.MapClaims{}
-			token, err := jwt.ParseWithClaims(tokenString, mapClaims, func(token *jwt.Token) (interface{}, error) {
+			token, err := jwt.ParseWithClaims(tokenString, mapClaims, func(token *jwt.Token) (any, error) {
 				return secret, nil
 			})
-
 			if err != nil {
 				t.Fatalf("Failed to parse generated token: %v", err)
 			}
@@ -434,7 +432,7 @@ func TestGenerateAndValidateToken(t *testing.T) {
 	secret := []byte("test-secret")
 
 	// Generate token using GenerateTokenWithDefaultClaims
-	claims := map[string]interface{}{
+	claims := map[string]any{
 		"user_id": "123",
 		"exp":     time.Now().Add(time.Hour).Unix(),
 	}
@@ -496,10 +494,9 @@ func TestGenerateTokenWithCustomClaims(t *testing.T) {
 
 	// Verify the token can be parsed
 	parsedClaims := &CustomClaims{}
-	token, err := jwt.ParseWithClaims(tokenString, parsedClaims, func(token *jwt.Token) (interface{}, error) {
+	token, err := jwt.ParseWithClaims(tokenString, parsedClaims, func(token *jwt.Token) (any, error) {
 		return secret, nil
 	})
-
 	if err != nil {
 		t.Fatalf("Failed to parse generated token: %v", err)
 	}
@@ -532,7 +529,7 @@ func TestGenerateTokenWithCustomSigningMethod(t *testing.T) {
 	}
 
 	// Verify the token uses HS512
-	token, _ := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
+	token, _ := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
 		return secret, nil
 	})
 

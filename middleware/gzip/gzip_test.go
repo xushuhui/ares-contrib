@@ -13,7 +13,7 @@ func TestGzip(t *testing.T) {
 	middleware := New()
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(strings.Repeat("test data ", 200))) // > 1KB
+		_, _ = w.Write([]byte(strings.Repeat("test data ", 200))) // > 1KB
 	}))
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -35,7 +35,7 @@ func TestGzip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create gzip reader: %v", err)
 	}
-	defer gr.Close()
+	defer func() { _ = gr.Close() }()
 
 	decompressed, err := io.ReadAll(gr)
 	if err != nil {
@@ -52,7 +52,7 @@ func TestGzipNoAcceptEncoding(t *testing.T) {
 	middleware := New()
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("test data"))
+		_, _ = w.Write([]byte("test data"))
 	}))
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -74,7 +74,7 @@ func TestGzipMinLength(t *testing.T) {
 	middleware := New(WithMinLength(1000))
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("small data")) // < 1000 bytes
+		_, _ = w.Write([]byte("small data")) // < 1000 bytes
 	}))
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -106,7 +106,7 @@ func TestGzipExcludedExtensions(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
 			handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Write([]byte(strings.Repeat("test ", 300))) // > 1KB
+				_, _ = w.Write([]byte(strings.Repeat("test ", 300))) // > 1KB
 			}))
 
 			req := httptest.NewRequest("GET", tt.path, nil)
@@ -141,7 +141,7 @@ func TestGzipExcludedPaths(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
 			handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Write([]byte(strings.Repeat("test ", 300))) // > 1KB
+				_, _ = w.Write([]byte(strings.Repeat("test ", 300))) // > 1KB
 			}))
 
 			req := httptest.NewRequest("GET", tt.path, nil)
@@ -173,7 +173,7 @@ func TestGzipLevel(t *testing.T) {
 			middleware := New(WithLevel(tt.level))
 
 			handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Write([]byte(strings.Repeat("test data ", 200)))
+				_, _ = w.Write([]byte(strings.Repeat("test data ", 200)))
 			}))
 
 			req := httptest.NewRequest("GET", "/test", nil)
@@ -199,7 +199,7 @@ func TestGzipVaryHeader(t *testing.T) {
 	middleware := New()
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(strings.Repeat("test ", 300)))
+		_, _ = w.Write([]byte(strings.Repeat("test ", 300)))
 	}))
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -218,7 +218,7 @@ func TestGzipNoContentLength(t *testing.T) {
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "1000")
-		w.Write([]byte(strings.Repeat("test ", 300)))
+		_, _ = w.Write([]byte(strings.Repeat("test ", 300)))
 	}))
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -249,7 +249,7 @@ func TestGzipWithCustomExcludedExtensions(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
 			handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Write([]byte(strings.Repeat("test ", 300)))
+				_, _ = w.Write([]byte(strings.Repeat("test ", 300)))
 			}))
 
 			req := httptest.NewRequest("GET", tt.path, nil)
@@ -271,7 +271,7 @@ func TestGzipSmallResponse(t *testing.T) {
 	middleware := New()
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("small")) // < default min length (1024)
+		_, _ = w.Write([]byte("small")) // < default min length (1024)
 	}))
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -295,7 +295,7 @@ func TestGzipContentTypeTests(t *testing.T) {
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		w.Write([]byte(strings.Repeat("test ", 300)))
+		_, _ = w.Write([]byte(strings.Repeat("test ", 300)))
 	}))
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -337,8 +337,8 @@ func TestGzipHEADRequest(t *testing.T) {
 // TestGzipMultipleAcceptEncoding tests various Accept-Encoding formats
 func TestGzipMultipleAcceptEncoding(t *testing.T) {
 	tests := []struct {
-		acceptEncoding  string
-		shouldCompress  bool
+		acceptEncoding string
+		shouldCompress bool
 	}{
 		{"gzip", true},
 		{"gzip, deflate", true},
@@ -354,7 +354,7 @@ func TestGzipMultipleAcceptEncoding(t *testing.T) {
 			middleware := New()
 
 			handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Write([]byte(strings.Repeat("test ", 300)))
+				_, _ = w.Write([]byte(strings.Repeat("test ", 300)))
 			}))
 
 			req := httptest.NewRequest("GET", "/test", nil)
@@ -379,11 +379,11 @@ func TestGzipWriterPool(t *testing.T) {
 	middleware := New()
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(strings.Repeat("test data ", 200)))
+		_, _ = w.Write([]byte(strings.Repeat("test data ", 200)))
 	}))
 
 	// Make multiple requests to test pooling
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		req := httptest.NewRequest("GET", "/test", nil)
 		req.Header.Set("Accept-Encoding", "gzip")
 		rr := httptest.NewRecorder()
