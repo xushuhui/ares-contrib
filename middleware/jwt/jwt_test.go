@@ -13,7 +13,6 @@ import (
 func TestNew(t *testing.T) {
 	secret := []byte("test-secret")
 
-	// Create a valid token
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"user_id": "123",
 		"exp":     time.Now().Add(time.Hour).Unix(),
@@ -57,7 +56,6 @@ func TestNew(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Create test handler
 			handler := New(secret)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if tt.checkClaims {
 					claims, ok := GetClaims(r.Context())
@@ -71,17 +69,14 @@ func TestNew(t *testing.T) {
 				w.WriteHeader(http.StatusOK)
 			}))
 
-			// Create request
 			req := httptest.NewRequest("GET", "/test", nil)
 			if tt.token != "" {
 				req.Header.Set("Authorization", "Bearer "+tt.token)
 			}
 
-			// Record response
 			rr := httptest.NewRecorder()
 			handler.ServeHTTP(rr, req)
 
-			// Check status code
 			if rr.Code != tt.expectedStatus {
 				t.Errorf("Expected status %d, got %d", tt.expectedStatus, rr.Code)
 			}
@@ -97,7 +92,6 @@ func TestJWTWithCustomClaims(t *testing.T) {
 		jwt.RegisteredClaims
 	}
 
-	// Create token with custom claims
 	claims := CustomClaims{
 		UserID: "123",
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -110,7 +104,6 @@ func TestJWTWithCustomClaims(t *testing.T) {
 		t.Fatalf("Failed to create token: %v", err)
 	}
 
-	// Create middleware with custom claims
 	handler := New(secret, WithClaims(func() jwt.Claims {
 		return &CustomClaims{}
 	}))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -142,10 +135,9 @@ func TestJWTWithCustomClaims(t *testing.T) {
 func TestJWTExpiredToken(t *testing.T) {
 	secret := []byte("test-secret")
 
-	// Create expired token
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"user_id": "123",
-		"exp":     time.Now().Add(-time.Hour).Unix(), // Expired 1 hour ago
+		"exp":     time.Now().Add(-time.Hour).Unix(),
 	})
 	tokenString, err := token.SignedString(secret)
 	if err != nil {
@@ -170,7 +162,6 @@ func TestJWTExpiredToken(t *testing.T) {
 func TestJWTWrongSigningMethod(t *testing.T) {
 	secret := []byte("test-secret")
 
-	// Create token with HS512
 	token := jwt.NewWithClaims(jwt.SigningMethodHS512, jwt.MapClaims{
 		"user_id": "123",
 		"exp":     time.Now().Add(time.Hour).Unix(),
@@ -314,7 +305,6 @@ func TestGenerateToken(t *testing.T) {
 				t.Error("Token string should not be empty")
 			}
 
-			// Verify the token can be parsed and validated
 			token, err := jwt.ParseWithClaims(tokenString, tt.claims, func(token *jwt.Token) (any, error) {
 				return secret, nil
 			})
@@ -389,7 +379,6 @@ func TestGenerateTokenWithDefaultClaims(t *testing.T) {
 				t.Error("Token string should not be empty")
 			}
 
-			// Verify the token can be parsed
 			mapClaims := jwt.MapClaims{}
 			token, err := jwt.ParseWithClaims(tokenString, mapClaims, func(token *jwt.Token) (any, error) {
 				return secret, nil
@@ -402,7 +391,6 @@ func TestGenerateTokenWithDefaultClaims(t *testing.T) {
 				t.Error("Generated token should be valid")
 			}
 
-			// Verify claims are preserved
 			for key, expectedValue := range tt.claims {
 				actualValue, ok := mapClaims[key]
 				if !ok {
@@ -431,7 +419,6 @@ func TestGenerateTokenWithDefaultClaims(t *testing.T) {
 func TestGenerateAndValidateToken(t *testing.T) {
 	secret := []byte("test-secret")
 
-	// Generate token using GenerateTokenWithDefaultClaims
 	claims := map[string]any{
 		"user_id": "123",
 		"exp":     time.Now().Add(time.Hour).Unix(),
@@ -442,7 +429,6 @@ func TestGenerateAndValidateToken(t *testing.T) {
 		t.Fatalf("Failed to generate token: %v", err)
 	}
 
-	// Validate the token using middleware
 	handler := New(secret)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		retrievedClaims, ok := GetClaims(r.Context())
 		if !ok {
@@ -492,7 +478,6 @@ func TestGenerateTokenWithCustomClaims(t *testing.T) {
 		t.Error("Token string should not be empty")
 	}
 
-	// Verify the token can be parsed
 	parsedClaims := &CustomClaims{}
 	token, err := jwt.ParseWithClaims(tokenString, parsedClaims, func(token *jwt.Token) (any, error) {
 		return secret, nil
@@ -522,13 +507,11 @@ func TestGenerateTokenWithCustomSigningMethod(t *testing.T) {
 		"exp":     time.Now().Add(time.Hour).Unix(),
 	}
 
-	// Generate token with HS512
 	tokenString, err := GenerateToken(secret, claims, WithSigningMethod(jwt.SigningMethodHS512))
 	if err != nil {
 		t.Fatalf("Failed to generate token: %v", err)
 	}
 
-	// Verify the token uses HS512
 	token, _ := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
 		return secret, nil
 	})

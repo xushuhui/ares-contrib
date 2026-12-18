@@ -55,7 +55,6 @@ func TestCORSWithAllowedOrigins(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// Test with allowed origin
 	req := httptest.NewRequest("GET", "/test", nil)
 	req.Header.Set("Origin", "https://example.com")
 	rr := httptest.NewRecorder()
@@ -67,12 +66,10 @@ func TestCORSWithAllowedOrigins(t *testing.T) {
 		t.Errorf("Expected 'https://example.com', got '%s'", origin)
 	}
 
-	// Should have Vary header for non-wildcard origins
 	if rr.Header().Get("Vary") == "" {
 		t.Error("Expected Vary header for specific origins")
 	}
 
-	// Test with disallowed origin
 	req2 := httptest.NewRequest("GET", "/test", nil)
 	req2.Header.Set("Origin", "https://malicious.com")
 	rr2 := httptest.NewRecorder()
@@ -159,12 +156,10 @@ func TestCORSWithAllowCredentials(t *testing.T) {
 		t.Error("Expected Access-Control-Allow-Credentials: true")
 	}
 
-	// Should also set the correct origin
 	if rr.Header().Get("Access-Control-Allow-Origin") != "https://example.com" {
 		t.Error("Expected specific origin when credentials are enabled")
 	}
 
-	// Test that credentials are NOT set for wildcard origin
 	middleware2 := New(WithAllowCredentials(true)) // Uses default wildcard origin
 	handler2 := middleware2(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -241,7 +236,6 @@ func TestCORSMultipleOptions(t *testing.T) {
 	}
 }
 
-// TestCORSWithNoOrigin tests requests without Origin header
 func TestCORSWithNoOrigin(t *testing.T) {
 	middleware := New(
 		WithAllowedOrigins([]string{"https://example.com"}),
@@ -251,22 +245,16 @@ func TestCORSWithNoOrigin(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// Request without Origin header
 	req := httptest.NewRequest("GET", "/test", nil)
 	rr := httptest.NewRecorder()
 
 	handler.ServeHTTP(rr, req)
 
-	// Should still process the request
 	if rr.Code != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", rr.Code)
 	}
-
-	// Should not set Access-Control-Allow-Origin for requests without Origin header
-	// (implementation specific - some middleware still sets wildcard)
 }
 
-// TestCORSPreflightWithCustomHeaders tests preflight with custom request headers
 func TestCORSPreflightWithCustomHeaders(t *testing.T) {
 	middleware := New(
 		WithAllowedOrigins([]string{"https://example.com"}),
@@ -295,10 +283,9 @@ func TestCORSPreflightWithCustomHeaders(t *testing.T) {
 	}
 }
 
-// TestCORSWildcardOriginNoCredentials tests wildcard origin doesn't allow credentials
 func TestCORSWildcardOriginNoCredentials(t *testing.T) {
 	middleware := New(
-		WithAllowCredentials(true), // Try to enable with wildcard origin
+		WithAllowCredentials(true),
 	)
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -309,18 +296,15 @@ func TestCORSWildcardOriginNoCredentials(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
-	// Should NOT set credentials header with wildcard origin
 	if rr.Header().Get("Access-Control-Allow-Credentials") == "true" {
 		t.Error("Wildcard origin should not allow credentials")
 	}
 
-	// Should still set wildcard origin
 	if rr.Header().Get("Access-Control-Allow-Origin") != "*" {
 		t.Errorf("Expected wildcard origin, got '%s'", rr.Header().Get("Access-Control-Allow-Origin"))
 	}
 }
 
-// TestCORSDefaultConfiguration tests default CORS configuration
 func TestCORSDefaultConfiguration(t *testing.T) {
 	middleware := New()
 
@@ -333,7 +317,6 @@ func TestCORSDefaultConfiguration(t *testing.T) {
 
 	handler.ServeHTTP(rr, req)
 
-	// Check default headers are set
 	if rr.Header().Get("Access-Control-Allow-Origin") != "*" {
 		t.Error("Expected wildcard origin by default")
 	}
@@ -350,13 +333,11 @@ func TestCORSDefaultConfiguration(t *testing.T) {
 		t.Error("Expected max age header by default")
 	}
 
-	// Wildcard origin should not have Vary header
 	if rr.Header().Get("Vary") != "" {
 		t.Error("Wildcard origin should not set Vary header")
 	}
 }
 
-// TestCORSMultipleOrigins tests multiple allowed origins
 func TestCORSMultipleOrigins(t *testing.T) {
 	middleware := New(
 		WithAllowedOrigins([]string{
@@ -370,7 +351,6 @@ func TestCORSMultipleOrigins(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// Test each allowed origin
 	origins := []string{
 		"https://example.com",
 		"https://test.com",

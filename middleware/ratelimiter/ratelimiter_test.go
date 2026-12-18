@@ -5,21 +5,20 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestRateLimiter(t *testing.T) {
-	// Create middleware with low limits for testing
 	middleware := New(
-		WithRate(2),  // 2 requests per second
-		WithBurst(2), // Allow burst of 2
+		WithRate(2),
+		WithBurst(2),
 	)
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// First 2 requests should succeed (burst)
 	for i := range 2 {
 		req := httptest.NewRequest("GET", "/test", nil)
 		req.RemoteAddr = "192.168.1.1:1234"
@@ -31,7 +30,6 @@ func TestRateLimiter(t *testing.T) {
 		}
 	}
 
-	// Third request should be rate limited
 	req := httptest.NewRequest("GET", "/test", nil)
 	req.RemoteAddr = "192.168.1.1:1234"
 	rr := httptest.NewRecorder()
@@ -68,7 +66,6 @@ func TestRateLimiterDifferentIPs(t *testing.T) {
 }
 
 func TestRateLimiterWithCustomKeyFunc(t *testing.T) {
-	// Use user ID from header as key
 	middleware := New(
 		WithRate(1),
 		WithBurst(1),
@@ -81,7 +78,6 @@ func TestRateLimiterWithCustomKeyFunc(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// First request for user1 should succeed
 	req1 := httptest.NewRequest("GET", "/test", nil)
 	req1.Header.Set("X-User-ID", "user1")
 	rr1 := httptest.NewRecorder()
@@ -91,7 +87,6 @@ func TestRateLimiterWithCustomKeyFunc(t *testing.T) {
 		t.Errorf("Expected status 200, got %d", rr1.Code)
 	}
 
-	// Second request for user1 should be rate limited
 	req2 := httptest.NewRequest("GET", "/test", nil)
 	req2.Header.Set("X-User-ID", "user1")
 	rr2 := httptest.NewRecorder()
@@ -101,7 +96,6 @@ func TestRateLimiterWithCustomKeyFunc(t *testing.T) {
 		t.Errorf("Expected status 429, got %d", rr2.Code)
 	}
 
-	// Request for user2 should succeed (different key)
 	req3 := httptest.NewRequest("GET", "/test", nil)
 	req3.Header.Set("X-User-ID", "user2")
 	rr3 := httptest.NewRecorder()
@@ -129,13 +123,11 @@ func TestRateLimiterWithCustomErrorHandler(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// First request succeeds
 	req1 := httptest.NewRequest("GET", "/test", nil)
 	req1.RemoteAddr = "192.168.1.1:1234"
 	rr1 := httptest.NewRecorder()
 	handler.ServeHTTP(rr1, req1)
 
-	// Second request triggers custom error handler
 	req2 := httptest.NewRequest("GET", "/test", nil)
 	req2.RemoteAddr = "192.168.1.1:1234"
 	rr2 := httptest.NewRecorder()
@@ -155,49 +147,49 @@ func TestRateLimiterWithCustomErrorHandler(t *testing.T) {
 }
 
 func TestRateLimiterRecovery(t *testing.T) {
-	middleware := New(
-		WithRate(2),
-		WithBurst(2),
-	)
+	synctest.Test(t, func(t *testing.T) {
+		handler := New(WithRate(2), WithBurst(2), WithContext(t.Context()))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		check := func(want int) {
+			t.Helper()
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest("GET", "/test", nil))
+			if w.Code != want {
+				t.Fatalf("got %d, want %d", w.Code, want)
+			}
+		}
+		check(http.StatusOK)
+		check(http.StatusOK)
+		check(http.StatusTooManyRequests)
+		synctest.Sleep(500*time.Millisecond - time.Nanosecond)
+		check(http.StatusTooManyRequests)
+		synctest.Sleep(time.Nanosecond)
+		check(http.StatusOK)
+	})
+}
 
-	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	// Use up the burst
-	for range 2 {
-		req := httptest.NewRequest("GET", "/test", nil)
-		req.RemoteAddr = "192.168.1.1:1234"
-		rr := httptest.NewRecorder()
-		handler.ServeHTTP(rr, req)
-	}
-
-	// Next request should be rate limited
-	req := httptest.NewRequest("GET", "/test", nil)
-	req.RemoteAddr = "192.168.1.1:1234"
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusTooManyRequests {
-		t.Errorf("Expected status 429, got %d", rr.Code)
-	}
-
-	// Wait for rate limiter to recover (500ms at 2 req/s = 1 token)
-	time.Sleep(500 * time.Millisecond)
-
-	// Should succeed now
-	req2 := httptest.NewRequest("GET", "/test", nil)
-	req2.RemoteAddr = "192.168.1.1:1234"
-	rr2 := httptest.NewRecorder()
-	handler.ServeHTTP(rr2, req2)
-
-	if rr2.Code != http.StatusOK {
-		t.Errorf("Expected status 200 after recovery, got %d", rr2.Code)
-	}
+func TestRateLimiterCleanup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rl := newRateLimiter(1, 1)
+		rl.cleanup(t.Context(), time.Minute, time.Minute)
+		stale := rl.getLimiter("stale")
+		active := rl.getLimiter("active")
+		synctest.Sleep(time.Minute)
+		if rl.getLimiter("active") != active {
+			t.Fatal("removed limiter at max age")
+		}
+		synctest.Sleep(time.Minute)
+		if rl.getLimiter("stale") == stale {
+			t.Fatal("expired limiter retained")
+		}
+		if rl.getLimiter("active") != active {
+			t.Fatal("active limiter removed")
+		}
+	})
 }
 
 func TestRateLimiterContextCancel(t *testing.T) {
-	// Verify cleanup goroutine exits when context is cancelled
 	ctx, cancel := context.WithCancel(context.Background())
 
 	rl := newRateLimiter(100, 100)
@@ -207,7 +199,6 @@ func TestRateLimiterContextCancel(t *testing.T) {
 
 	select {
 	case <-rl.cleanupDone:
-		// goroutine exited cleanly
 	case <-time.After(2 * time.Second):
 		t.Fatal("cleanup goroutine did not exit within 2s after context cancellation")
 	}
@@ -223,7 +214,6 @@ func TestRateLimiterXRealIP(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// First request with X-Real-IP
 	req1 := httptest.NewRequest("GET", "/test", nil)
 	req1.Header.Set("X-Real-IP", "10.0.0.1")
 	rr1 := httptest.NewRecorder()
@@ -233,7 +223,6 @@ func TestRateLimiterXRealIP(t *testing.T) {
 		t.Errorf("Expected status 200, got %d", rr1.Code)
 	}
 
-	// Second request with same X-Real-IP should be rate limited
 	req2 := httptest.NewRequest("GET", "/test", nil)
 	req2.Header.Set("X-Real-IP", "10.0.0.1")
 	rr2 := httptest.NewRecorder()

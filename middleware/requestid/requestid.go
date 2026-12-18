@@ -2,9 +2,8 @@ package requestid
 
 import (
 	"context"
-	"crypto/rand"
-	"fmt"
 	"net/http"
+	"uuid"
 )
 
 const defaultContextKey = "requestID"
@@ -12,18 +11,12 @@ const defaultContextKey = "requestID"
 // Option is request ID option.
 type Option func(*options)
 
-// options defines the configuration for RequestID middleware
 type options struct {
-	// Generator is a function to generate request ID
-	// Default: RFC 4122 UUID v4 using crypto/rand
+	// Default: RFC 9562 UUID v4
 	generator func() string
 
-	// RequestIDHeader is the header name for request ID
-	// Default: X-Request-ID
 	requestIDHeader string
 
-	// ContextKey is the key used to store request ID in context
-	// Default: requestID
 	contextKey string
 }
 
@@ -48,18 +41,10 @@ func WithRequestIDContextKey(key string) Option {
 	}
 }
 
-func newUUIDv4() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
-}
-
 // New returns a RequestID middleware with optional configuration
 func New(opts ...Option) func(http.Handler) http.Handler {
 	o := &options{
-		generator:       newUUIDv4,
+		generator:       func() string { return uuid.NewV4().String() },
 		requestIDHeader: "X-Request-ID",
 		contextKey:      defaultContextKey,
 	}
@@ -70,16 +55,13 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Check if request ID already exists
 			requestID := r.Header.Get(o.requestIDHeader)
 			if requestID == "" {
 				requestID = o.generator()
 			}
 
-			// Set request ID in response header
 			w.Header().Set(o.requestIDHeader, requestID)
 
-			// Store request ID in context
 			ctx := context.WithValue(r.Context(), contextKey(o.contextKey), requestID)
 			r = r.WithContext(ctx)
 
@@ -99,5 +81,4 @@ func GetWithKey(ctx context.Context, key string) (string, bool) {
 	return id, ok
 }
 
-// contextKey is the type used for context keys
 type contextKey string

@@ -7,33 +7,20 @@ import (
 	"strings"
 )
 
-// CORSOption is CORS option.
+// Option configures CORS middleware.
 type Option func(*options)
 
-// options defines the configuration for CORS middleware
 type options struct {
-	// AllowedOrigins is a list of origins a cross-domain request can be executed from
-	// Default value is ["*"]
 	allowedOrigins []string
 
-	// AllowedMethods is a list of methods the client is allowed to use with cross-domain requests
-	// Default value is ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]
 	allowedMethods []string
 
-	// AllowedHeaders is list of non simple headers the client is allowed to use with cross-domain requests
-	// Default value is []
 	allowedHeaders []string
 
-	// ExposedHeaders indicates which headers are safe to expose to the API of a CORS API specification
-	// Default value is []
 	exposedHeaders []string
 
-	// AllowCredentials indicates whether the request can include user credentials
-	// Default value is false
 	allowCredentials bool
 
-	// MaxAge indicates how long (in seconds) the results of a preflight request can be cached
-	// Default value is 0
 	maxAge int
 }
 
@@ -72,19 +59,18 @@ func WithAllowCredentials(allow bool) Option {
 	}
 }
 
-// WithMaxAge sets the max age for preflight requests
+// WithMaxAge sets the preflight cache lifetime in seconds (default 3600).
 func WithMaxAge(age int) Option {
 	return func(o *options) {
 		o.maxAge = age
 	}
 }
 
-// isOriginAllowed checks if the given origin is in the allowed list
 func isOriginAllowed(origin string, allowedOrigins []string) bool {
 	return slices.Contains(allowedOrigins, "*") || slices.Contains(allowedOrigins, origin)
 }
 
-// CORS returns a CORS middleware with optional configuration
+// New returns CORS middleware that allows all origins by default.
 func New(opts ...Option) func(http.Handler) http.Handler {
 	o := &options{
 		allowedOrigins: []string{"*"},
@@ -109,7 +95,6 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := r.Header.Get("Origin")
 
-			// Determine allowed origin
 			var allowedOrigin string
 			if len(o.allowedOrigins) == 1 && o.allowedOrigins[0] == "*" {
 				allowedOrigin = "*"
@@ -120,7 +105,6 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Methods", allowedMethods)
 				w.Header().Set("Access-Control-Allow-Headers", allowedHeaders)
 
-				// Handle preflight requests
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)
 					return
@@ -130,12 +114,11 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 				return
 			}
 
-			// Set CORS headers
 			w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
 			w.Header().Set("Access-Control-Allow-Methods", allowedMethods)
 			w.Header().Set("Access-Control-Allow-Headers", allowedHeaders)
 
-			// Only add Vary header when not using wildcard
+			// Caches must distinguish responses that echo a specific origin.
 			if allowedOrigin != "*" {
 				w.Header().Add("Vary", "Origin")
 			}
@@ -144,7 +127,7 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Expose-Headers", exposedHeaders)
 			}
 
-			// Only set credentials header if origin is not wildcard
+			// Credentialed requests require an explicit origin.
 			if o.allowCredentials && allowedOrigin != "*" {
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 			}
@@ -153,7 +136,6 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Max-Age", maxAge)
 			}
 
-			// Handle preflight requests
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
 				return

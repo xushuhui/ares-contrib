@@ -13,10 +13,8 @@ import (
 )
 
 const (
-	// bearerWord the bearer key word for authorization
 	bearerWord string = "Bearer"
 
-	// authorizationKey holds the key used to store the JWT Token in the request header.
 	authorizationKey string = "Authorization"
 )
 
@@ -32,7 +30,6 @@ var (
 // Option is jwt option.
 type Option func(*options)
 
-// options holds JWT middleware configuration
 type options struct {
 	signingKey    []byte
 	signingMethod jwt.SigningMethod
@@ -62,7 +59,6 @@ func WithContextKey(key string) Option {
 	}
 }
 
-// jsonResponse is a helper function to write JSON error responses
 func jsonResponse(w http.ResponseWriter, statusCode int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
@@ -83,7 +79,6 @@ func New(signingKey []byte, opts ...Option) func(http.Handler) http.Handler {
 		opt(o)
 	}
 
-	// Validate signing key
 	if o.signingKey == nil {
 		return func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -98,14 +93,12 @@ func New(signingKey []byte, opts ...Option) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Extract token from Authorization header
 			scheme, jwtToken, ok := strings.Cut(r.Header.Get(authorizationKey), " ")
 			if !ok || !strings.EqualFold(scheme, bearerWord) {
 				jsonResponse(w, http.StatusUnauthorized, ErrMissingJwtToken.Error())
 				return
 			}
 
-			// Parse token
 			var (
 				tokenInfo *jwt.Token
 				err       error
@@ -118,7 +111,6 @@ func New(signingKey []byte, opts ...Option) func(http.Handler) http.Handler {
 			}
 
 			if err != nil {
-				// Classify error types
 				if errors.Is(err, jwt.ErrTokenMalformed) || errors.Is(err, jwt.ErrTokenUnverifiable) {
 					jsonResponse(w, http.StatusUnauthorized, ErrTokenInvalid.Error())
 					return
@@ -131,19 +123,16 @@ func New(signingKey []byte, opts ...Option) func(http.Handler) http.Handler {
 				return
 			}
 
-			// Validate token
 			if !tokenInfo.Valid {
 				jsonResponse(w, http.StatusUnauthorized, ErrTokenInvalid.Error())
 				return
 			}
 
-			// Verify signing method
 			if tokenInfo.Method != o.signingMethod {
 				jsonResponse(w, http.StatusUnauthorized, ErrUnSupportSigningMethod.Error())
 				return
 			}
 
-			// Store claims in context
 			ctx := context.WithValue(r.Context(), contextKey(o.contextKey), tokenInfo.Claims)
 			r = r.WithContext(ctx)
 
@@ -152,7 +141,6 @@ func New(signingKey []byte, opts ...Option) func(http.Handler) http.Handler {
 	}
 }
 
-// contextKey is the type used for context keys
 type contextKey string
 
 // GetClaims extracts JWT claims from context

@@ -8,55 +8,26 @@ import (
 // Option is secure option.
 type Option func(*options)
 
-// options defines the configuration for secure middleware
 type options struct {
-	// XSSProtection provides protection against cross-site scripting attack (XSS)
-	// by setting the `X-XSS-Protection` header.
-	// Default: "1; mode=block"
 	xssProtection string
 
-	// ContentTypeNosniff provides protection against overriding Content-Type
-	// header by setting the `X-Content-Type-Options` header.
-	// Default: "nosniff"
 	contentTypeNosniff string
 
-	// XFrameOptions can be used to indicate whether or not a browser should
-	// be allowed to render a page in a <frame>, <iframe> or <object>.
-	// Default: "SAMEORIGIN"
 	xFrameOptions string
 
-	// HSTSMaxAge sets the `Strict-Transport-Security` header to indicate how
-	// long (in seconds) browsers should remember that this site is only to
-	// be accessed using HTTPS.
-	// Default: 0 (disabled)
+	// HSTS lifetime in seconds. Zero disables HSTS.
 	hstsMaxAge int
 
-	// HSTSExcludeSubdomains won't include subdomains tag in the `Strict-Transport-Security`
-	// header, excluding all subdomains from security policy.
-	// Default: false
+	// By default, HSTS also applies to subdomains.
 	hstsExcludeSubdomains bool
 
-	// ContentSecurityPolicy sets the `Content-Security-Policy` header providing
-	// security against cross-site scripting (XSS), clickjacking and other code
-	// injection attacks.
-	// Default: ""
 	contentSecurityPolicy string
 
-	// CSPReportOnly would use the `Content-Security-Policy-Report-Only` header instead
-	// of the `Content-Security-Policy` header. This allows iterative updates of the
-	// content security policy by only reporting the violations that would have occurred
-	// instead of blocking the resource.
-	// Default: false
+	// Report CSP violations without blocking resources.
 	cspReportOnly bool
 
-	// ReferrerPolicy sets the `Referrer-Policy` header providing security against
-	// leaking potentially sensitive request paths to third parties.
-	// Default: ""
 	referrerPolicy string
 
-	// PermissionsPolicy sets the `Permissions-Policy` header providing security
-	// against using browser features in documents or iframes.
-	// Default: ""
 	permissionsPolicy string
 }
 
@@ -146,27 +117,22 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// X-XSS-Protection
 			if o.xssProtection != "" {
 				w.Header().Set("X-XSS-Protection", o.xssProtection)
 			}
 
-			// X-Content-Type-Options
 			if o.contentTypeNosniff != "" {
 				w.Header().Set("X-Content-Type-Options", o.contentTypeNosniff)
 			}
 
-			// X-Frame-Options
 			if o.xFrameOptions != "" {
 				w.Header().Set("X-Frame-Options", o.xFrameOptions)
 			}
 
-			// Strict-Transport-Security
 			if hstsValue != "" {
 				w.Header().Set("Strict-Transport-Security", hstsValue)
 			}
 
-			// Content-Security-Policy
 			if o.contentSecurityPolicy != "" {
 				if o.cspReportOnly {
 					w.Header().Set("Content-Security-Policy-Report-Only", o.contentSecurityPolicy)
@@ -175,12 +141,10 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 				}
 			}
 
-			// Referrer-Policy
 			if o.referrerPolicy != "" {
 				w.Header().Set("Referrer-Policy", o.referrerPolicy)
 			}
 
-			// Permissions-Policy
 			if o.permissionsPolicy != "" {
 				w.Header().Set("Permissions-Policy", o.permissionsPolicy)
 			}

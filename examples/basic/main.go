@@ -23,10 +23,9 @@ type CreateUserRequest struct {
 }
 
 func main() {
-	// Create Ares instance with default middleware (logger + recovery)
+	// Default installs logging and panic recovery.
 	app := ares.Default()
 
-	// Add contrib middleware
 	app.Use(requestid.New())
 	app.Use(cors.New(
 		cors.WithAllowedOrigins([]string{"*"}),
@@ -42,28 +41,23 @@ func main() {
 		ratelimiter.WithBurst(200),
 	))
 
-	// Basic routes
 	app.GET("/health", HealthCheck)
 	app.GET("/panic", PanicHandler)
 
-	// API v1 group with middleware
 	v1 := app.Group("/api/v1")
-	v1.Use(AuthMiddleware) // Group-specific middleware
+	v1.Use(AuthMiddleware)
 	v1.GET("/status", GetStatus)
 	v1.GET("/users/{id}", GetUser)
 	v1.POST("/users", CreateUser)
-	v1.GET("/profile", GetProfile) // Demonstrates context storage
+	v1.GET("/profile", GetProfile)
 
-	// API v2 group (nested group example)
 	v2 := app.Group("/api/v2")
 	v2.GET("/status", GetStatusV2)
 
-	// Admin group with additional middleware
 	admin := app.Group("/admin")
 	admin.Use(AdminMiddleware)
 	admin.GET("/stats", GetAdminStats)
 
-	// Start server
 	app.Logger().Info("starting example server on :8080")
 	app.Logger().Info("try these endpoints:")
 	app.Logger().Info("  GET  http://localhost:8080/health")
@@ -79,17 +73,15 @@ func main() {
 	}
 }
 
-// AuthMiddleware demonstrates middleware that uses context storage
+// AuthMiddleware sets a demo header without authenticating the request.
 func AuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// In a real app, you would validate JWT token here
-		// For demo purposes, we'll just set some user data
 		w.Header().Set("X-Auth", "authenticated")
 		next.ServeHTTP(w, r)
 	})
 }
 
-// AdminMiddleware demonstrates additional authorization
+// AdminMiddleware sets a demo header without checking permissions.
 func AdminMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Admin", "true")
@@ -164,13 +156,11 @@ func CreateUser(ctx *ares.Context) error {
 
 // GetProfile handler - demonstrates context key-value storage
 func GetProfile(ctx *ares.Context) error {
-	// Store some values in context
 	ctx.Set("user_id", 123)
 	ctx.Set("username", "john_doe")
 	ctx.Set("is_admin", false)
 	ctx.Set("email", "john@example.com")
 
-	// Retrieve values from context
 	userID := ctx.GetInt("user_id")
 	username := ctx.GetString("username")
 	isAdmin := ctx.GetBool("is_admin")

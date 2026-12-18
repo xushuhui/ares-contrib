@@ -2,13 +2,14 @@
 
 [English](README.md)
 
-[Ares](https://github.com/xushuhui/ares) Web 框架的扩展中间件集合 - 一个基于 chi 路由构建的轻量级、高性能 Go Web 框架。
+[Ares](https://github.com/xushuhui/ares) 的 HTTP 中间件、Cron 定时任务和 Kafka 消费服务。
 
 ## 📋 目录
 
 - [项目概述](#项目概述)
 - [安装](#安装)
 - [可用中间件](#可用中间件)
+- [可选服务](#可选服务)
 - [快速开始](#快速开始)
 - [中间件示例](#中间件示例)
 - [最佳实践](#最佳实践)
@@ -52,43 +53,72 @@ go get github.com/xushuhui/ares-contrib
 
 ## 🔥 快速开始
 
+启动前将随机生成的密钥放入环境变量 `JWT_SECRET`。可直接访问 `/ping`，访问 `/api/profile` 需要 Bearer 令牌。
+
 ```go
 package main
 
 import (
-    "github.com/xushuhui/ares"
-    "github.com/xushuhui/ares-contrib/middleware/cors"
-    "github.com/xushuhui/ares-contrib/middleware/gzip"
-    "github.com/xushuhui/ares-contrib/middleware/requestid"
-    "github.com/xushuhui/ares-contrib/middleware/secure"
-    "github.com/xushuhui/ares-contrib/middleware/jwt"
+	"log"
+	"os"
+
+	"github.com/xushuhui/ares"
+	"github.com/xushuhui/ares-contrib/middleware/cors"
+	"github.com/xushuhui/ares-contrib/middleware/gzip"
+	"github.com/xushuhui/ares-contrib/middleware/jwt"
+	"github.com/xushuhui/ares-contrib/middleware/requestid"
+	"github.com/xushuhui/ares-contrib/middleware/secure"
 )
 
 func main() {
-    app := ares.New()
+	app := ares.New()
 
-    // 添加中间件
-    app.Use(requestid.New())
-    app.Use(secure.New())
-    app.Use(cors.New(
-        cors.WithAllowedOrigins([]string{"https://example.com"}),
-        cors.WithAllowCredentials(true),
-    ))
-    app.Use(gzip.New(gzip.WithLevel(5)))
+	// 添加中间件
+	app.Use(requestid.New())
+	app.Use(secure.New())
+	app.Use(cors.New(
+		cors.WithAllowedOrigins([]string{"https://example.com"}),
+		cors.WithAllowCredentials(true),
+	))
+	app.Use(gzip.New(gzip.WithLevel(5)))
 
-    // 公开路由
-    app.POST("/login", loginHandler)
+	app.GET("/ping", func(ctx *ares.Context) error {
+		return ctx.JSON(200, map[string]string{"status": "ok"})
+	})
 
-    // JWT 保护的受控路由
-    api := app.Group("/api", jwt.New([]byte("your-secret-key")))
-    api.GET("/users", getUsersHandler)
-    api.GET("/profile", getProfileHandler)
+	key := []byte(os.Getenv("JWT_SECRET"))
+	if len(key) < 32 {
+		log.Fatal("JWT_SECRET must contain at least 32 random bytes")
+	}
+	api := app.Group("/api", jwt.New(key))
+	api.GET("/profile", func(ctx *ares.Context) error {
+		return ctx.JSON(200, map[string]bool{"authenticated": true})
+	})
 
-    app.Run(":8080")
+	if err := app.Run(":8080"); err != nil {
+		log.Fatal(err)
+	}
 }
 ```
 
 ---
+
+## 可选服务
+
+[cron](server/cron) 和 [kafka](server/kafka) 是实现 `ares.Server` 的独立 Go 模块。在各模块内运行 `go test ./...`。相邻目录有 Ares 核心仓时，执行 `cd examples/servers && go run .` 启动 HTTP 和 Cron。设置 `KAFKA_BROKER` 后还会使用 `ares-example` 消费组消费测试主题 `ares.example` 并提交位点。
+
+Cron 跳过同一任务的重叠执行，记录任务错误。Kafka 串行处理，成功后提交位点，遇到错误退出。处理函数应保证幂等并响应取消。
+
+把服务传给 `ares.NewApp`。HTTP 路由器需先用 `ares.NewHTTPServer` 包装。Cron 和 Kafka 实例可直接传入，启动前分别调用 `Add` 和 `Subscribe` 并检查错误。只运行消费者时可直接调用 `ares.NewApp(consumer).Run()`。
+
+```go
+func run(router *ares.Ares, jobs *cron.Server, consumer *kafka.Server) error {
+    httpServer := ares.NewHTTPServer(":8080", router, router.Logger())
+    return ares.NewApp(httpServer, jobs, consumer).Run()
+}
+```
+
+任一服务退出时，App 会停止其他服务。查看[完整示例](examples/servers/main.go)和[自定义 Server 约定](https://github.com/xushuhui/ares/blob/main/README.zh.md#server-与-app)。
 
 ## 📚 中间件示例
 
@@ -97,7 +127,7 @@ func main() {
 生成唯一的请求 ID，用于分布式追踪和日志记录。
 
 **特性：**
-- 默认使用 UUID v4 生成
+- 默认使用标准库 `uuid.NewV4` 生成 UUID v4
 - 支持自定义生成器
 - 重用请求头中已有的 ID
 - 基于上下文访问
@@ -105,7 +135,11 @@ func main() {
 **使用方法：**
 
 ```go
-import "github.com/xushuhui/ares-contrib/middleware/requestid"
+import (
+    "uuid"
+
+    "github.com/xushuhui/ares-contrib/middleware/requestid"
+)
 
 // 默认配置
 app.Use(requestid.New())
@@ -113,7 +147,7 @@ app.Use(requestid.New())
 // 自定义配置
 app.Use(requestid.New(
     requestid.WithGenerator(func() string {
-        return "req-" + uuid.New().String()
+        return "req-" + uuid.NewV4().String()
     }),
     requestid.WithHeader("X-Request-ID"),
     requestid.WithContextKey("request_id"),
@@ -272,61 +306,47 @@ app.Use(cors.New(
 
 **使用方法：**
 
+中间件采用标准库的 HTTP 接口。两个函数使用同一份至少 32 字节的随机 HS256 密钥。示例仅对 /api 路由组启用认证。
+
 ```go
+package auth
+
 import (
-    "github.com/golang-jwt/jwt/v5"
-    "github.com/xushuhui/ares-contrib/middleware/jwt"
+	"net/http"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/xushuhui/ares"
+	authjwt "github.com/xushuhui/ares-contrib/middleware/jwt"
 )
 
-// 简单使用
-app.Use(jwt.New([]byte("your-secret-key")))
-
-// 使用自定义声明
 type CustomClaims struct {
-    UserID   string `json:"user_id"`
-    Email    string `json:"email"`
-    jwt.RegisteredClaims
+	UserID string `json:"user_id"`
+	jwt.RegisteredClaims
 }
 
-api := app.Group("/api", jwt.New(
-    []byte("your-secret-key"),
-    jwt.WithSigningMethod(jwt.SigningMethodHS256),
-    jwt.WithClaims(func() jwt.Claims {
-        return &CustomClaims{}
-    }),
-    jwt.WithContextKey("user"),
-))
+func Register(app *ares.Ares, key []byte) {
+	api := app.Group("/api", authjwt.New(key,
+		authjwt.WithSigningMethod(jwt.SigningMethodHS256),
+		authjwt.WithClaims(func() jwt.Claims { return &CustomClaims{} }),
+	))
+	api.GET("/profile", func(ctx *ares.Context) error {
+		claims, ok := authjwt.GetClaims(ctx.Request.Context())
+		user, valid := claims.(*CustomClaims)
+		if !ok || !valid {
+			return ctx.JSON(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		}
+		return ctx.JSON(http.StatusOK, map[string]string{"user_id": user.UserID})
+	})
+}
 
-// 在处理器中访问声明
-api.GET("/profile", func(ctx *ares.Context) error {
-    claims, ok := jwt.GetClaims(ctx.Request.Context())
-    if !ok {
-        return ctx.JSON(401, map[string]string{"error": "未授权"})
-    }
-
-    customClaims, ok := claims.(*CustomClaims)
-    if !ok {
-        return ctx.JSON(500, map[string]string{"error": "无效的声明类型"})
-    }
-
-    return ctx.JSON(200, map[string]interface{}{
-        "user_id": customClaims.UserID,
-        "email":   customClaims.Email,
-    })
-})
-```
-
-**创建令牌：**
-
-```go
-func generateToken(userID string) (string, error) {
-    claims := jwt.MapClaims{
-        "user_id": userID,
-        "exp":     time.Now().Add(time.Hour * 24).Unix(),
-    }
-
-    token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-    return token.SignedString([]byte("your-secret-key"))
+func GenerateToken(key []byte, userID string) (string, error) {
+	return authjwt.GenerateToken(key, &CustomClaims{
+		UserID: userID,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		},
+	})
 }
 ```
 
@@ -642,10 +662,9 @@ BenchmarkGZIP-8           3000000     450 ns/op    128 B/op  2 allocs/op
 
 | 包 | 版本 | 用途 |
 |---------|---------|---------|
-| [github.com/golang-jwt/jwt/v5](https://github.com/golang-jwt/jwt) | ^5.2.0 | JWT 实现 |
-| [github.com/google/uuid](https://github.com/google/uuid) | ^1.5.0 | UUID 生成 |
-| [golang.org/x/time/rate](https://golang.org/x/time/rate) | latest | 限流 |
-| [github.com/xushuhui/ares](https://github.com/xushuhui/ares) | latest | 核心框架 |
+| [github.com/golang-jwt/jwt/v5](https://github.com/golang-jwt/jwt) | [go.mod](go.mod) | JWT 实现 |
+| [golang.org/x/time/rate](https://golang.org/x/time/rate) | v0.8.0 | 限流 |
+| [github.com/xushuhui/ares](https://github.com/xushuhui/ares) | [go.mod](go.mod) | 核心框架 |
 
 ---
 
@@ -663,7 +682,7 @@ BenchmarkGZIP-8           3000000     450 ns/op    128 B/op  2 allocs/op
 8. 创建 Pull Request
 
 **开发要求：**
-- Go 1.21 或更高版本
+- Go 1.27.0 或更高版本
 - 遵循 Go 最佳实践和 Effective Go 指南
 - 编写清晰、符合 Go 惯用法代码
 - 为新功能包含测试
@@ -693,9 +712,3 @@ BenchmarkGZIP-8           3000000     450 ns/op    128 B/op  2 allocs/op
 ---
 
 由 Ares 社区用 ❤️ 制作
-
-## 可选服务
-
-[cron](server/cron) 和 [kafka](server/kafka) 是实现 `ares.Server` 的独立 Go 模块。在各模块内运行 `go test ./...`。相邻目录有 Ares 核心仓时，执行 `cd examples/servers && go run .` 启动 HTTP 和 Cron。设置 `KAFKA_BROKER` 后还会使用 `ares-example` 消费组消费测试主题 `ares.example` 并提交位点。
-
-Cron 跳过同一任务的重叠执行，记录任务错误。Kafka 串行处理，成功后提交位点，遇到错误退出。处理函数应保证幂等并响应取消。

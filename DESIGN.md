@@ -126,13 +126,14 @@ Ares 框架遵循以下设计原则：
 #### 1. **Ares 结构体** - 框架核心
 ```go
 type Ares struct {
-    *chi.Mux        // 嵌入 Chi 路由器（提供路由能力）
+    mux *http.ServeMux   // 标准库路由器
     logger *slog.Logger  // 日志记录器
+    // 省略请求限制和中间件等字段
 }
 ```
 
 **设计思想：**
-- 使用**组合**而非继承（嵌入 `chi.Mux`）
+- 通过私有字段持有 `http.ServeMux`，由 Ares 提供路由注册方法
 - 只保留核心字段，保持轻量
 - 通过选项模式灵活配置
 
@@ -782,9 +783,9 @@ func DivideHandler(ctx *ares.Context) error {
 
 | 特性 | Ares | Gin | Echo |
 |------|------|-----|------|
-| 路由器 | Chi (Radix Tree) | 自研 (Radix Tree) | 自研 (Radix Tree) |
+| 路由器 | `net/http.ServeMux` | 自研 (Radix Tree) | 自研 (Radix Tree) |
 | Handler 签名 | `func(*Context) error` | `func(*Context)` | `func(*Context) error` |
-| 中间件模式 | `func(Handler)Handler` | `func(*Context)` | `func(Handler, Handler) Handler` |
+| 中间件模式 | `func(http.Handler) http.Handler` | `func(*Context)` | `func(Handler, Handler) Handler` |
 | Group 支持 | ✅ | ✅ | ✅ |
 | 错误处理 | 集中式 | 分散式 | 集中式 |
 | 对象池 | ✅ | ✅ | ❌ |

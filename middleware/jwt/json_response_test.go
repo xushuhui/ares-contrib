@@ -10,13 +10,11 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// ErrorResponse represents the JSON error response structure
 type ErrorResponse struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 }
 
-// TestJSONResponses verifies that all error responses are in JSON format
 func TestJSONResponses(t *testing.T) {
 	secret := []byte("test-secret")
 
@@ -48,12 +46,10 @@ func TestJSONResponses(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Create handler with JWT middleware
 			handler := New(secret)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			}))
 
-			// Create request
 			req := httptest.NewRequest("GET", "/test", nil)
 			if tt.token != "" && tt.token != "Bearer malformed" {
 				req.Header.Set("Authorization", "Bearer "+tt.token)
@@ -61,33 +57,27 @@ func TestJSONResponses(t *testing.T) {
 				req.Header.Set("Authorization", tt.token)
 			}
 
-			// Record response
 			rr := httptest.NewRecorder()
 			handler.ServeHTTP(rr, req)
 
-			// Check status code
 			if rr.Code != tt.expectedStatus {
 				t.Errorf("Expected status %d, got %d", tt.expectedStatus, rr.Code)
 			}
 
-			// Check Content-Type header
 			contentType := rr.Header().Get("Content-Type")
 			if contentType != "application/json" {
 				t.Errorf("Expected Content-Type 'application/json', got '%s'", contentType)
 			}
 
-			// Check response body is valid JSON
 			var response ErrorResponse
 			if err := json.NewDecoder(rr.Body).Decode(&response); err != nil {
 				t.Errorf("Failed to decode JSON response: %v", err)
 			}
 
-			// Check code field
 			if response.Code != tt.expectedStatus {
 				t.Errorf("Expected code %d, got %d", tt.expectedStatus, response.Code)
 			}
 
-			// Check message field
 			if response.Message != tt.expectedMsg {
 				t.Errorf("Expected message '%s', got '%s'", tt.expectedMsg, response.Message)
 			}
@@ -95,14 +85,12 @@ func TestJSONResponses(t *testing.T) {
 	}
 }
 
-// TestJSONResponseWithExpiredToken tests expired token returns JSON
 func TestJSONResponseWithExpiredToken(t *testing.T) {
 	secret := []byte("test-secret")
 
-	// Create expired token
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"user_id": "123",
-		"exp":     time.Now().Add(-time.Hour).Unix(), // Expired 1 hour ago
+		"exp":     time.Now().Add(-time.Hour).Unix(),
 	})
 	tokenString, err := token.SignedString(secret)
 	if err != nil {
@@ -119,12 +107,10 @@ func TestJSONResponseWithExpiredToken(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
-	// Check status
 	if rr.Code != http.StatusUnauthorized {
 		t.Errorf("Expected status 401, got %d", rr.Code)
 	}
 
-	// Check JSON response
 	var response ErrorResponse
 	if err := json.NewDecoder(rr.Body).Decode(&response); err != nil {
 		t.Errorf("Failed to decode JSON response: %v", err)
@@ -139,11 +125,9 @@ func TestJSONResponseWithExpiredToken(t *testing.T) {
 	}
 }
 
-// TestJSONResponseWithWrongSigningMethod tests wrong signing method returns JSON
 func TestJSONResponseWithWrongSigningMethod(t *testing.T) {
 	secret := []byte("test-secret")
 
-	// Create token with HS512
 	token := jwt.NewWithClaims(jwt.SigningMethodHS512, jwt.MapClaims{
 		"user_id": "123",
 		"exp":     time.Now().Add(time.Hour).Unix(),
@@ -164,12 +148,10 @@ func TestJSONResponseWithWrongSigningMethod(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
-	// Check status
 	if rr.Code != http.StatusUnauthorized {
 		t.Errorf("Expected status 401, got %d", rr.Code)
 	}
 
-	// Check JSON response
 	var response ErrorResponse
 	if err := json.NewDecoder(rr.Body).Decode(&response); err != nil {
 		t.Errorf("Failed to decode JSON response: %v", err)

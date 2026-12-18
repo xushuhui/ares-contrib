@@ -18,7 +18,6 @@ func TestSecureDefaults(t *testing.T) {
 
 	handler.ServeHTTP(rr, req)
 
-	// Check default headers
 	if rr.Header().Get("X-XSS-Protection") != "1; mode=block" {
 		t.Errorf("Expected X-XSS-Protection='1; mode=block', got %s", rr.Header().Get("X-XSS-Protection"))
 	}
@@ -148,7 +147,6 @@ func TestSecureCSPReportOnly(t *testing.T) {
 		t.Errorf("Expected Content-Security-Policy-Report-Only='%s', got %s", policy, rr.Header().Get("Content-Security-Policy-Report-Only"))
 	}
 
-	// Regular CSP header should not be set
 	if rr.Header().Get("Content-Security-Policy") != "" {
 		t.Error("Expected Content-Security-Policy to not be set when report-only is enabled")
 	}
@@ -208,7 +206,6 @@ func TestSecureMultipleOptions(t *testing.T) {
 
 	handler.ServeHTTP(rr, req)
 
-	// Check all headers are set
 	if rr.Header().Get("X-XSS-Protection") != "1; mode=block" {
 		t.Error("Expected X-XSS-Protection to be set")
 	}
@@ -242,7 +239,6 @@ func TestSecureDisableHeaders(t *testing.T) {
 
 	handler.ServeHTTP(rr, req)
 
-	// Headers should not be set when empty string is provided
 	if rr.Header().Get("X-XSS-Protection") != "" {
 		t.Error("Expected X-XSS-Protection to not be set")
 	}

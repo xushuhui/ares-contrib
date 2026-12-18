@@ -30,7 +30,6 @@ func TestGzip(t *testing.T) {
 		t.Error("Expected Content-Encoding: gzip")
 	}
 
-	// Decompress and verify
 	gr, err := gzip.NewReader(rr.Body)
 	if err != nil {
 		t.Fatalf("Failed to create gzip reader: %v", err)
@@ -74,7 +73,7 @@ func TestGzipMinLength(t *testing.T) {
 	middleware := New(WithMinLength(1000))
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("small data")) // < 1000 bytes
+		_, _ = w.Write([]byte("small data"))
 	}))
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -186,7 +185,6 @@ func TestGzipLevel(t *testing.T) {
 				t.Error("Expected gzip compression")
 			}
 
-			// Verify it's valid gzip
 			_, err := gzip.NewReader(rr.Body)
 			if err != nil {
 				t.Errorf("Failed to create gzip reader: %v", err)
@@ -232,7 +230,6 @@ func TestGzipNoContentLength(t *testing.T) {
 	}
 }
 
-// TestGzipWithCustomExcludedExtensions tests custom excluded extensions
 func TestGzipWithCustomExcludedExtensions(t *testing.T) {
 	middleware := New(WithExcludedExtensions([]string{".html", ".txt"}))
 
@@ -266,7 +263,6 @@ func TestGzipWithCustomExcludedExtensions(t *testing.T) {
 	}
 }
 
-// TestGzipSmallResponse tests that small responses are not compressed
 func TestGzipSmallResponse(t *testing.T) {
 	middleware := New()
 
@@ -289,7 +285,6 @@ func TestGzipSmallResponse(t *testing.T) {
 	}
 }
 
-// TestGzipContentTypeTests tests compression based on content type
 func TestGzipContentTypeTests(t *testing.T) {
 	middleware := New()
 
@@ -304,13 +299,11 @@ func TestGzipContentTypeTests(t *testing.T) {
 
 	handler.ServeHTTP(rr, req)
 
-	// HTML should be compressed by default
 	if rr.Header().Get("Content-Encoding") != "gzip" {
 		t.Error("HTML content should be compressed")
 	}
 }
 
-// TestGzipHEADRequest tests that HEAD requests are handled correctly
 func TestGzipHEADRequest(t *testing.T) {
 	middleware := New()
 
@@ -325,16 +318,13 @@ func TestGzipHEADRequest(t *testing.T) {
 
 	handler.ServeHTTP(rr, req)
 
-	// HEAD request should not have body but should be handled correctly
 	if rr.Code != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", rr.Code)
 	}
 
-	// HEAD request with no body won't have Content-Encoding header
-	// because the gzip writer is only created when content is written
+	// A bodyless response never reaches the compression threshold.
 }
 
-// TestGzipMultipleAcceptEncoding tests various Accept-Encoding formats
 func TestGzipMultipleAcceptEncoding(t *testing.T) {
 	tests := []struct {
 		acceptEncoding string
@@ -374,7 +364,6 @@ func TestGzipMultipleAcceptEncoding(t *testing.T) {
 	}
 }
 
-// TestGzipWriterPool tests that writers are properly pooled
 func TestGzipWriterPool(t *testing.T) {
 	middleware := New()
 
@@ -382,7 +371,6 @@ func TestGzipWriterPool(t *testing.T) {
 		_, _ = w.Write([]byte(strings.Repeat("test data ", 200)))
 	}))
 
-	// Make multiple requests to test pooling
 	for i := range 10 {
 		req := httptest.NewRequest("GET", "/test", nil)
 		req.Header.Set("Accept-Encoding", "gzip")

@@ -21,7 +21,6 @@ type errResponse struct {
 // Option is rate limiter option.
 type Option func(*options)
 
-// options defines the configuration for rate limiter middleware
 type options struct {
 	// Rate is the number of requests allowed per second
 	rate float64
@@ -29,11 +28,9 @@ type options struct {
 	// Burst is the maximum number of requests allowed in a burst
 	burst int
 
-	// KeyFunc is a function to extract the key for rate limiting
 	// Default: uses IP address
 	keyFunc func(*http.Request) string
 
-	// ErrorHandler defines a function which is executed when rate limit is exceeded
 	// Optional. Default value returns 429 Too Many Requests
 	errorHandler func(http.ResponseWriter, *http.Request)
 
@@ -78,13 +75,11 @@ func WithContext(ctx context.Context) Option {
 	}
 }
 
-// limiterEntry holds a rate limiter with its last access time
 type limiterEntry struct {
 	limiter    *rate.Limiter
 	lastAccess atomic.Int64 // UnixNano
 }
 
-// rateLimiter holds the rate limiters for each key
 type rateLimiter struct {
 	limiters    map[string]*limiterEntry
 	mu          sync.RWMutex
@@ -94,7 +89,6 @@ type rateLimiter struct {
 	cleanupDone chan struct{}
 }
 
-// newRateLimiter creates a new rate limiter
 func newRateLimiter(r float64, burst int) *rateLimiter {
 	return &rateLimiter{
 		limiters:    make(map[string]*limiterEntry),
@@ -104,7 +98,6 @@ func newRateLimiter(r float64, burst int) *rateLimiter {
 	}
 }
 
-// getLimiter returns the rate limiter for the given key
 func (rl *rateLimiter) getLimiter(key string) *rate.Limiter {
 	now := time.Now().UnixNano()
 
@@ -118,7 +111,7 @@ func (rl *rateLimiter) getLimiter(key string) *rate.Limiter {
 	rl.mu.RUnlock()
 
 	rl.mu.Lock()
-	// Double-check after acquiring write lock
+	// Another request may have created this limiter while we waited for the write lock.
 	entry, exists = rl.limiters[key]
 	if !exists {
 		entry = &limiterEntry{
@@ -149,7 +142,6 @@ func (rl *rateLimiter) cleanup(ctx context.Context, interval time.Duration, maxA
 			case <-ticker.C:
 				rl.mu.Lock()
 				now := time.Now().UnixNano()
-				// Remove limiters that haven't been accessed recently
 				for key, entry := range rl.limiters {
 					if now-entry.lastAccess.Load() > maxAgeNanos {
 						delete(rl.limiters, key)
@@ -182,13 +174,11 @@ func (rl *rateLimiter) Stop() {
 //	    }),
 //	)
 func extractIP(r *http.Request) string {
-	// First try RemoteAddr as it's most reliable
 	if addrPort, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
 		return addrPort.Addr().String()
 	}
 
-	// Only use proxy headers if RemoteAddr fails and they contain valid IPs
-	// Check X-Forwarded-For (can contain multiple IPs, use first valid one)
+	// Only consult forwarded headers when RemoteAddr cannot be parsed as an address and port.
 	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
 		for ip := range strings.SplitSeq(forwarded, ",") {
 			ip = strings.TrimSpace(ip)
@@ -198,23 +188,21 @@ func extractIP(r *http.Request) string {
 		}
 	}
 
-	// Check X-Real-IP as fallback
 	if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
 		if addr, err := netip.ParseAddr(realIP); err == nil && !addr.IsLoopback() {
 			return addr.String()
 		}
 	}
 
-	// Fallback to RemoteAddr without validation
 	return r.RemoteAddr
 }
 
 // New returns a rate limiter middleware with optional configuration
 func New(opts ...Option) func(http.Handler) http.Handler {
 	o := &options{
-		rate:    10,        // 10 requests per second
-		burst:   20,        // Allow burst of 20 requests
-		keyFunc: extractIP, // Use secure IP extraction
+		rate:    10,
+		burst:   20,
+		keyFunc: extractIP,
 	}
 
 	for _, opt := range opts {
@@ -223,8 +211,6 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 
 	limiter := newRateLimiter(o.rate, o.burst)
 
-	// Start cleanup goroutine to remove old limiters
-	// Clean up limiters that haven't been used for 10 minutes every 5 minutes
 	cleanupCtx := o.ctx
 	if cleanupCtx == nil {
 		cleanupCtx = context.Background()
@@ -235,13 +221,10 @@ func New(opts ...Option) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Get key for rate limiting
 			key := o.keyFunc(r)
 
-			// Get limiter for this key
 			l := limiter.getLimiter(key)
 
-			// Check if request is allowed
 			if !l.Allow() {
 				if o.errorHandler != nil {
 					o.errorHandler(w, r)

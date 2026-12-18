@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"uuid"
 )
 
 func TestRequestID(t *testing.T) {
@@ -23,13 +24,12 @@ func TestRequestID(t *testing.T) {
 
 	handler.ServeHTTP(rr, req)
 
-	// Check response header
 	responseID := rr.Header().Get("X-Request-ID")
-	if responseID == "" {
-		t.Error("Expected X-Request-ID header in response")
+	id, err := uuid.Parse(responseID)
+	if err != nil || id.String() != responseID || id[6]>>4 != 4 || id[8]>>6 != 2 {
+		t.Fatalf("expected canonical UUID v4, got %q", responseID)
 	}
 
-	// Check context value
 	if capturedID == "" {
 		t.Error("Expected request ID in context")
 	}
@@ -142,7 +142,6 @@ func TestRequestIDMultipleRequests(t *testing.T) {
 
 	ids := make(map[string]bool)
 
-	// Make multiple requests
 	for range 10 {
 		req := httptest.NewRequest("GET", "/test", nil)
 		rr := httptest.NewRecorder()

@@ -2,13 +2,14 @@
 
 [中文文档](README.zh.md)
 
-Extended middleware collection for the [Ares](https://github.com/xushuhui/ares) web framework - a lightweight, high-performance Go web framework built on chi router.
+HTTP middleware, Cron scheduling and Kafka consumers for [Ares](https://github.com/xushuhui/ares).
 
 ## 📋 Table of Contents
 
 - [Overview](#overview)
 - [Installation](#installation)
 - [Available Middleware](#available-middleware)
+- [Optional servers](#optional-servers)
 - [Quick Start](#quick-start)
 - [Middleware Examples](#middleware-examples)
 - [Best Practices](#best-practices)
@@ -52,43 +53,72 @@ go get github.com/xushuhui/ares-contrib
 
 ## 🔥 Quick Start
 
+Set `JWT_SECRET` to a randomly generated secret before starting. The `/ping` route is public. The `/api/profile` route requires a bearer token.
+
 ```go
 package main
 
 import (
-    "github.com/xushuhui/ares"
-    "github.com/xushuhui/ares-contrib/middleware/cors"
-    "github.com/xushuhui/ares-contrib/middleware/gzip"
-    "github.com/xushuhui/ares-contrib/middleware/requestid"
-    "github.com/xushuhui/ares-contrib/middleware/secure"
-    "github.com/xushuhui/ares-contrib/middleware/jwt"
+	"log"
+	"os"
+
+	"github.com/xushuhui/ares"
+	"github.com/xushuhui/ares-contrib/middleware/cors"
+	"github.com/xushuhui/ares-contrib/middleware/gzip"
+	"github.com/xushuhui/ares-contrib/middleware/jwt"
+	"github.com/xushuhui/ares-contrib/middleware/requestid"
+	"github.com/xushuhui/ares-contrib/middleware/secure"
 )
 
 func main() {
-    app := ares.New()
+	app := ares.New()
 
-    // Add middleware
-    app.Use(requestid.New())
-    app.Use(secure.New())
-    app.Use(cors.New(
-        cors.WithAllowedOrigins([]string{"https://example.com"}),
-        cors.WithAllowCredentials(true),
-    ))
-    app.Use(gzip.New(gzip.WithLevel(5)))
+	// Add middleware
+	app.Use(requestid.New())
+	app.Use(secure.New())
+	app.Use(cors.New(
+		cors.WithAllowedOrigins([]string{"https://example.com"}),
+		cors.WithAllowCredentials(true),
+	))
+	app.Use(gzip.New(gzip.WithLevel(5)))
 
-    // Public routes
-    app.POST("/login", loginHandler)
+	app.GET("/ping", func(ctx *ares.Context) error {
+		return ctx.JSON(200, map[string]string{"status": "ok"})
+	})
 
-    // Protected routes with JWT
-    api := app.Group("/api", jwt.New([]byte("your-secret-key")))
-    api.GET("/users", getUsersHandler)
-    api.GET("/profile", getProfileHandler)
+	key := []byte(os.Getenv("JWT_SECRET"))
+	if len(key) < 32 {
+		log.Fatal("JWT_SECRET must contain at least 32 random bytes")
+	}
+	api := app.Group("/api", jwt.New(key))
+	api.GET("/profile", func(ctx *ares.Context) error {
+		return ctx.JSON(200, map[string]bool{"authenticated": true})
+	})
 
-    app.Run(":8080")
+	if err := app.Run(":8080"); err != nil {
+		log.Fatal(err)
+	}
 }
 ```
 
 ---
+
+## Optional servers
+
+[cron](server/cron) and [kafka](server/kafka) are independent Go modules implementing `ares.Server`. Run `go test ./...` inside each module. With a sibling checkout of Ares, run `cd examples/servers && go run .` for HTTP and Cron. Set `KAFKA_BROKER` to consume and commit messages from the test topic `ares.example` in group `ares-example`.
+
+Cron skips overlapping invocations and logs job errors. Kafka processes one record at a time, commits after success and exits on failure. Handlers must be idempotent and honor cancellation.
+
+Pass servers to `ares.NewApp`. Wrap the HTTP router with `ares.NewHTTPServer`. Cron and Kafka instances implement the interface directly. Check errors from `Add` and `Subscribe` before starting. For a consumer-only process, call `ares.NewApp(consumer).Run()`.
+
+```go
+func run(router *ares.Ares, jobs *cron.Server, consumer *kafka.Server) error {
+    httpServer := ares.NewHTTPServer(":8080", router, router.Logger())
+    return ares.NewApp(httpServer, jobs, consumer).Run()
+}
+```
+
+If any server exits, App stops the others. See the [complete example](examples/servers/main.go) and [custom server contract](https://github.com/xushuhui/ares#server-and-app).
 
 ## 📚 Middleware Examples
 
@@ -97,7 +127,7 @@ func main() {
 Generates unique request IDs for distributed tracing and logging.
 
 **Features:**
-- UUID v4 generation by default
+- Standard library `uuid.NewV4` UUID v4 generation by default
 - Custom generator support
 - Reuses existing request ID from header
 - Context-based access
@@ -105,7 +135,11 @@ Generates unique request IDs for distributed tracing and logging.
 **Usage:**
 
 ```go
-import "github.com/xushuhui/ares-contrib/middleware/requestid"
+import (
+    "uuid"
+
+    "github.com/xushuhui/ares-contrib/middleware/requestid"
+)
 
 // Default configuration
 app.Use(requestid.New())
@@ -113,7 +147,7 @@ app.Use(requestid.New())
 // Custom configuration
 app.Use(requestid.New(
     requestid.WithGenerator(func() string {
-        return "req-" + uuid.New().String()
+        return "req-" + uuid.NewV4().String()
     }),
     requestid.WithHeader("X-Request-ID"),
     requestid.WithContextKey("request_id"),
@@ -272,61 +306,47 @@ JWT-based token authentication middleware.
 
 **Usage:**
 
+The middleware uses the standard Go HTTP handler interface. Pass the same random HS256 key (at least 32 bytes) to both functions. Only the /api group requires a token.
+
 ```go
+package auth
+
 import (
-    "github.com/golang-jwt/jwt/v5"
-    "github.com/xushuhui/ares-contrib/middleware/jwt"
+	"net/http"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/xushuhui/ares"
+	authjwt "github.com/xushuhui/ares-contrib/middleware/jwt"
 )
 
-// Simple usage
-app.Use(jwt.New([]byte("your-secret-key")))
-
-// With custom claims
 type CustomClaims struct {
-    UserID   string `json:"user_id"`
-    Email    string `json:"email"`
-    jwt.RegisteredClaims
+	UserID string `json:"user_id"`
+	jwt.RegisteredClaims
 }
 
-api := app.Group("/api", jwt.New(
-    []byte("your-secret-key"),
-    jwt.WithSigningMethod(jwt.SigningMethodHS256),
-    jwt.WithClaims(func() jwt.Claims {
-        return &CustomClaims{}
-    }),
-    jwt.WithContextKey("user"),
-))
+func Register(app *ares.Ares, key []byte) {
+	api := app.Group("/api", authjwt.New(key,
+		authjwt.WithSigningMethod(jwt.SigningMethodHS256),
+		authjwt.WithClaims(func() jwt.Claims { return &CustomClaims{} }),
+	))
+	api.GET("/profile", func(ctx *ares.Context) error {
+		claims, ok := authjwt.GetClaims(ctx.Request.Context())
+		user, valid := claims.(*CustomClaims)
+		if !ok || !valid {
+			return ctx.JSON(http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		}
+		return ctx.JSON(http.StatusOK, map[string]string{"user_id": user.UserID})
+	})
+}
 
-// Access claims in handler
-api.GET("/profile", func(ctx *ares.Context) error {
-    claims, ok := jwt.GetClaims(ctx.Request.Context())
-    if !ok {
-        return ctx.JSON(401, map[string]string{"error": "unauthorized"})
-    }
-
-    customClaims, ok := claims.(*CustomClaims)
-    if !ok {
-        return ctx.JSON(500, map[string]string{"error": "invalid claims type"})
-    }
-
-    return ctx.JSON(200, map[string]interface{}{
-        "user_id": customClaims.UserID,
-        "email":   customClaims.Email,
-    })
-})
-```
-
-**Creating a Token:**
-
-```go
-func generateToken(userID string) (string, error) {
-    claims := jwt.MapClaims{
-        "user_id": userID,
-        "exp":     time.Now().Add(time.Hour * 24).Unix(),
-    }
-
-    token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-    return token.SignedString([]byte("your-secret-key"))
+func GenerateToken(key []byte, userID string) (string, error) {
+	return authjwt.GenerateToken(key, &CustomClaims{
+		UserID: userID,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		},
+	})
 }
 ```
 
@@ -642,10 +662,9 @@ BenchmarkGZIP-8           3000000     450 ns/op    128 B/op  2 allocs/op
 
 | Package | Version | Purpose |
 |---------|---------|---------|
-| [github.com/golang-jwt/jwt/v5](https://github.com/golang-jwt/jwt) | ^5.2.0 | JWT implementation |
-| [github.com/google/uuid](https://github.com/google/uuid) | ^1.5.0 | UUID generation |
-| [golang.org/x/time/rate](https://golang.org/x/time/rate) | latest | Rate limiting |
-| [github.com/xushuhui/ares](https://github.com/xushuhui/ares) | latest | Core framework |
+| [github.com/golang-jwt/jwt/v5](https://github.com/golang-jwt/jwt) | [go.mod](go.mod) | JWT implementation |
+| [golang.org/x/time/rate](https://golang.org/x/time/rate) | v0.8.0 | Rate limiting |
+| [github.com/xushuhui/ares](https://github.com/xushuhui/ares) | [go.mod](go.mod) | Core framework |
 
 ---
 
@@ -663,7 +682,7 @@ We welcome contributions! Please follow these steps:
 8. Open a Pull Request
 
 **Development Requirements:**
-- Go 1.21 or higher
+- Go 1.27.0 or higher
 - Follow Go best practices and effective Go guidelines
 - Write clear, idiomatic Go code
 - Include tests for new features
@@ -693,9 +712,3 @@ If you find this project useful, please consider giving it a ⭐ star!
 ---
 
 Made with ❤️ by the Ares community
-
-## Optional servers
-
-[cron](server/cron) and [kafka](server/kafka) are independent Go modules implementing `ares.Server`. Run `go test ./...` inside each module. With a sibling checkout of Ares, run `cd examples/servers && go run .` for HTTP and Cron. Set `KAFKA_BROKER` to consume and commit messages from the test topic `ares.example` in group `ares-example`.
-
-Cron skips overlapping invocations and logs job errors. Kafka processes one record at a time, commits after success and exits on failure. Handlers must be idempotent and honor cancellation.

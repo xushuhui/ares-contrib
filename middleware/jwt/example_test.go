@@ -11,7 +11,7 @@ import (
 func Example_generateToken() {
 	secret := []byte("your-secret-key")
 
-	// Example 1: Generate token with MapClaims (simple use case)
+	// MapClaims supports simple key-value claims.
 	claims := map[string]any{
 		"user_id": "123",
 		"email":   "user@example.com",
@@ -30,7 +30,6 @@ func Example_generateToken() {
 func Example_generateTokenWithCustomClaims() {
 	secret := []byte("your-secret-key")
 
-	// Define custom claims struct
 	type CustomClaims struct {
 		UserID   string `json:"user_id"`
 		Username string `json:"username"`
@@ -38,7 +37,6 @@ func Example_generateTokenWithCustomClaims() {
 		jwt.RegisteredClaims
 	}
 
-	// Create custom claims
 	claims := CustomClaims{
 		UserID:   "123",
 		Username: "john_doe",
@@ -52,7 +50,6 @@ func Example_generateTokenWithCustomClaims() {
 		},
 	}
 
-	// Generate token
 	token, err := GenerateToken(secret, claims)
 	if err != nil {
 		panic(err)
@@ -70,7 +67,6 @@ func Example_generateTokenWithCustomSigningMethod() {
 		"exp":     time.Now().Add(time.Hour * 24).Unix(),
 	}
 
-	// Generate token with HS512 signing method
 	token, err := GenerateToken(secret, claims, WithSigningMethod(jwt.SigningMethodHS512))
 	if err != nil {
 		panic(err)
@@ -79,11 +75,11 @@ func Example_generateTokenWithCustomSigningMethod() {
 	fmt.Println("Generated token with HS512:", token)
 }
 
-// Example_generateAndValidate demonstrates the complete flow: generate token, then validate with middleware
+// Example_generateAndValidate shows how to issue a token for the JWT middleware.
 func Example_generateAndValidate() {
 	secret := []byte("your-secret-key")
 
-	// Step 1: Generate token (e.g., during login)
+	// Issue the token at login.
 	claims := map[string]any{
 		"user_id": "123",
 		"exp":     time.Now().Add(time.Hour * 24).Unix(),
@@ -96,11 +92,6 @@ func Example_generateAndValidate() {
 
 	fmt.Println("Generated token for authentication:", token)
 
-	// Step 2: Use the token in Authorization header
-	// In a real HTTP request:
-	// req.Header.Set("Authorization", "Bearer " + token)
-
-	// Step 3: Middleware will validate the token and extract claims
-	// The middleware (New function) will automatically validate the token
-	// and make the claims available via GetClaims()
+	// Send the token as a Bearer credential in the Authorization header.
+	// After validation, handlers can read claims with GetClaims.
 }
