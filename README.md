@@ -693,3 +693,9 @@ If you find this project useful, please consider giving it a ⭐ star!
 ---
 
 Made with ❤️ by the Ares community
+
+## Optional servers
+
+[cron](server/cron) and [kafka](server/kafka) are independent Go modules implementing `ares.Server`. Run `go test ./...` inside each module. With a sibling checkout of Ares, run `cd examples/servers && go run .` for HTTP and Cron. Set `KAFKA_BROKER` to consume and commit messages from the test topic `ares.example` in group `ares-example`.
+
+Cron skips overlapping invocations and logs job errors. Kafka processes one record at a time, commits after success and exits on failure. Handlers must be idempotent and honor cancellation.

@@ -693,3 +693,9 @@ BenchmarkGZIP-8           3000000     450 ns/op    128 B/op  2 allocs/op
 ---
 
 由 Ares 社区用 ❤️ 制作
+
+## 可选服务
+
+[cron](server/cron) 和 [kafka](server/kafka) 是实现 `ares.Server` 的独立 Go 模块。在各模块内运行 `go test ./...`。相邻目录有 Ares 核心仓时，执行 `cd examples/servers && go run .` 启动 HTTP 和 Cron。设置 `KAFKA_BROKER` 后还会使用 `ares-example` 消费组消费测试主题 `ares.example` 并提交位点。
+
+Cron 跳过同一任务的重叠执行，记录任务错误。Kafka 串行处理，成功后提交位点，遇到错误退出。处理函数应保证幂等并响应取消。
